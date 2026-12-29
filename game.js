@@ -1,0 +1,1114 @@
+(() => {
+  const canvas = document.getElementById("game-canvas");
+  const ctx = canvas.getContext("2d");
+
+  // UI refs
+  const hud = document.getElementById("hud");
+  const pressureWrap = document.getElementById("pressure-wrap");
+  const pressureFill = document.getElementById("pressure-fill");
+  const scoreEl = document.getElementById("score-val");
+  const bestEl = document.getElementById("best-val");
+  const comboPill = document.getElementById("combo-pill");
+  const comboEl = document.getElementById("combo-val");
+  const waveEl = document.getElementById("wave-val");
+  const livesBar = document.getElementById("lives-bar");
+  const muteBtn = document.getElementById("mute-btn");
+
+  const startOverlay = document.getElementById("start-overlay");
+  const gameoverOverlay = document.getElementById("gameover-overlay");
+  const startBtn = document.getElementById("start-btn");
+  const restartBtn = document.getElementById("restart-btn");
+  const finalScoreEl = document.getElementById("final-score");
+  const finalGeodesEl = document.getElementById("final-geodes");
+  const finalBestEl = document.getElementById("final-best");
+
+  // Palette for colourful geodes & cave crystals
+  const CRYSTAL_TYPES = [
+    { name: "Amethyst", inner: "#d37dff", glow: "#a855f7", core: "#f5d0fe", points: 100, hp: 100 },
+    { name: "Aquamarine", inner: "#3df5d6", glow: "#00d4ff", core: "#d8fff8", points: 120, hp: 110 },
+    { name: "Citrine", inner: "#ffd166", glow: "#ff9f1c", core: "#fff7cc", points: 140, hp: 120 },
+    { name: "Rose Quartz", inner: "#ff72b6", glow: "#ff4d94", core: "#ffe4f1", points: 150, hp: 125 },
+    { name: "Prismatic", inner: "#80ffea", glow: "#ff6ec7", core: "#ffffff", points: 250, hp: 150, prismatic: true },
+  ];
+
+  // Web Audio Synthesizer (no external assets)
+  let audioCtx = null;
+  let muted = false;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function playPuffSound(power = 0.5) {
+    if (muted || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const dur = 0.14 + power * 0.12;
+    const bufferSize = Math.floor(audioCtx.sampleRate * dur);
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.8);
+    }
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(320 + power * 280, now);
+    filter.frequency.exponentialRampToValueAtTime(140, now + dur);
+    filter.Q.value = 1.6;
+
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.18 + power * 0.14, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    noise.start(now);
+  }
+
+  function playCrackSound(combo = 1) {
+    if (muted || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
+    const base = pentatonic[Math.min(combo - 1, pentatonic.length - 1)];
+    [base, base * 1.25, base * 1.5].forEach((freq, i) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = i === 0 ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(freq, now + i * 0.03);
+      gain.gain.setValueAtTime(0.001, now + i * 0.03);
+      gain.gain.linearRampToValueAtTime(0.09 / (i + 1), now + i * 0.03 + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.03 + 0.42);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + i * 0.03);
+      osc.stop(now + i * 0.03 + 0.45);
+    });
+  }
+
+  function playHitSound() {
+    if (muted || !audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.25);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.28);
+  }
+
+  // Sizing & Cave Backdrop Generation
+  let W = 1280;
+  let H = 720;
+  let dpr = 1;
+
+  let caveCrystals = [];
+  let stalactites = [];
+  let dustMotes = [];
+
+  function buildCaveBackdrop() {
+    caveCrystals = [];
+    stalactites = [];
+    dustMotes = [];
+
+    const crystalColors = [
+      ["#9b5de5", "#d9a7ff"],
+      ["#00bbf9", "#8ef2ff"],
+      ["#00f5d4", "#a8ffef"],
+      ["#f15bb5", "#ffaad9"],
+      ["#fee440", "#fff4a3"],
+    ];
+
+    // Left & right glowing crystal clusters
+    const clusters = [
+      { x: 0.06, y: 0.92, count: 6, side: 1, scale: 1.15 },
+      { x: 0.19, y: 0.98, count: 4, side: 1, scale: 0.85 },
+      { x: 0.94, y: 0.91, count: 6, side: -1, scale: 1.2 },
+      { x: 0.81, y: 0.98, count: 4, side: -1, scale: 0.85 },
+      { x: 0.05, y: 0.56, count: 4, side: 1, scale: 0.72 },
+      { x: 0.95, y: 0.52, count: 4, side: -1, scale: 0.75 },
+      { x: 0.34, y: 0.08, count: 4, side: 0, scale: 0.6, ceiling: true },
+      { x: 0.68, y: 0.06, count: 4, side: 0, scale: 0.62, ceiling: true },
+    ];
+
+    clusters.forEach((c, ci) => {
+      const palette = crystalColors[ci % crystalColors.length];
+      for (let i = 0; i < c.count; i++) {
+        const angleBase = c.ceiling ? Math.PI / 2 : -Math.PI / 2;
+        const spread = (i - (c.count - 1) / 2) * 0.28 + (Math.random() - 0.5) * 0.08;
+        const len = (75 + Math.random() * 85) * c.scale;
+        const width = (18 + Math.random() * 18) * c.scale;
+        caveCrystals.push({
+          x: c.x * W + (Math.random() - 0.5) * 38,
+          y: c.y * H + (Math.random() - 0.5) * 18,
+          angle: angleBase + spread + c.side * 0.18,
+          len,
+          width,
+          color: palette[0],
+          highlight: palette[1],
+          phase: Math.random() * Math.PI * 2,
+        });
+      }
+    });
+
+    // Ceiling stalactites
+    const count = Math.max(12, Math.floor(W / 95));
+    for (let i = 0; i < count; i++) {
+      const x = (i + 0.5) * (W / count) + (Math.random() - 0.5) * 28;
+      stalactites.push({
+        x,
+        w: 36 + Math.random() * 48,
+        h: 46 + Math.random() * 92,
+      });
+    }
+
+    // Floating bioluminescent dust motes
+    for (let i = 0; i < 42; i++) {
+      const pal = crystalColors[i % crystalColors.length];
+      dustMotes.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: 1.5 + Math.random() * 2.8,
+        vy: -8 - Math.random() * 16,
+        vx: (Math.random() - 0.5) * 10,
+        color: pal[1],
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.floor(W * dpr);
+    canvas.height = Math.floor(H * dpr);
+    canvas.style.width = `${W}px`;
+    canvas.style.height = `${H}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    bellows.x = W / 2;
+    bellows.y = H - 72;
+    buildCaveBackdrop();
+  }
+
+  // Game State
+  let mode = "start"; // start | playing | gameover
+  let score = 0;
+  let bestScore = parseInt(localStorage.getItem("geodeBellowsBest") || "0", 10);
+  let geodesCracked = 0;
+  let lives = 3;
+  let wave = 1;
+  let combo = 0;
+  let comboTimer = 0;
+  let time = 0;
+  let shake = 0;
+  let spawnTimer = 0;
+  let hazardTimer = 0;
+
+  const bellows = {
+    x: 640,
+    y: 640,
+    angle: -Math.PI / 2,
+    squeeze: 0, // 0 relaxed -> 1 compressed
+    charging: false,
+    charge: 0, // 0 -> 1
+    cooldown: 0,
+  };
+
+  let geodes = [];
+  let hazards = [];
+  let gusts = [];
+  let particles = [];
+  let popups = [];
+
+  bestEl.textContent = String(bestScore);
+
+  function resetGame() {
+    score = 0;
+    geodesCracked = 0;
+    lives = 3;
+    wave = 1;
+    combo = 0;
+    comboTimer = 0;
+    shake = 0;
+    spawnTimer = 0.4;
+    hazardTimer = 6.5;
+    geodes = [];
+    hazards = [];
+    gusts = [];
+    particles = [];
+    popups = [];
+    bellows.squeeze = 0;
+    bellows.charge = 0;
+    bellows.charging = false;
+    bellows.cooldown = 0;
+    updateHUD();
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = String(score);
+    bestEl.textContent = String(bestScore);
+    waveEl.textContent = String(wave);
+    if (combo > 1) {
+      comboPill.classList.remove("hidden");
+      comboEl.textContent = `x${combo}`;
+    } else {
+      comboPill.classList.add("hidden");
+    }
+    const hearts = livesBar.querySelectorAll(".heart");
+    hearts.forEach((h, idx) => {
+      h.classList.toggle("lost", idx >= lives);
+    });
+  }
+
+  // Input handling
+  let pointerX = W / 2;
+  let pointerY = H / 2 - 120;
+
+  function updateAim(x, y) {
+    pointerX = x;
+    pointerY = y;
+    const dx = x - bellows.x;
+    const dy = y - bellows.y;
+    let angle = Math.atan2(dy, dx);
+    // Clamp aim to upper hemisphere so bellows always points into the cave
+    if (angle > -0.18 && angle <= Math.PI / 2) angle = -0.18;
+    if (angle > Math.PI / 2 || angle < -Math.PI + 0.18) {
+      if (angle > 0) angle = -Math.PI + 0.18;
+      else angle = -Math.PI + 0.18;
+    }
+    bellows.angle = angle;
+  }
+
+  function startCharge() {
+    if (mode !== "playing") return;
+    ensureAudio();
+    bellows.charging = true;
+  }
+
+  function releaseGust() {
+    if (mode !== "playing" || !bellows.charging) return;
+    const power = Math.max(0.28, Math.min(1, bellows.charge));
+    bellows.charging = false;
+    bellows.charge = 0;
+    pressureFill.style.width = "0%";
+    fireGust(power);
+  }
+
+  function fireGust(power) {
+    if (bellows.cooldown > 0) return;
+    bellows.cooldown = 0.11;
+    bellows.squeeze = 1;
+    shake = Math.max(shake, 3 + power * 5);
+    playPuffSound(power);
+
+    const nozzleDist = 66;
+    const nx = bellows.x + Math.cos(bellows.angle) * nozzleDist;
+    const ny = bellows.y + Math.sin(bellows.angle) * nozzleDist;
+    const speed = 520 + power * 420;
+    const radius = 26 + power * 28;
+
+    gusts.push({
+      x: nx,
+      y: ny,
+      vx: Math.cos(bellows.angle) * speed,
+      vy: Math.sin(bellows.angle) * speed,
+      r: radius,
+      power,
+      life: 0.72 + power * 0.25,
+      maxLife: 0.72 + power * 0.25,
+      hitIds: new Set(),
+    });
+
+    // Warm air / spark particles from nozzle
+    const count = Math.floor(8 + power * 12);
+    for (let i = 0; i < count; i++) {
+      const spread = (Math.random() - 0.5) * 0.55;
+      const spd = (180 + Math.random() * 280) * (0.7 + power * 0.6);
+      particles.push({
+        x: nx,
+        y: ny,
+        vx: Math.cos(bellows.angle + spread) * spd,
+        vy: Math.sin(bellows.angle + spread) * spd,
+        r: 2 + Math.random() * 4,
+        color: i % 3 === 0 ? "#ffd166" : "#80ffea",
+        life: 0.35 + Math.random() * 0.25,
+        maxLife: 0.6,
+        gravity: -40,
+      });
+    }
+  }
+
+  window.addEventListener("pointermove", (e) => {
+    updateAim(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    updateAim(e.clientX, e.clientY);
+    startCharge();
+  });
+
+  window.addEventListener("pointerup", () => {
+    releaseGust();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && mode === "playing") {
+      e.preventDefault();
+      if (!e.repeat) startCharge();
+    } else if (e.code === "ArrowLeft") {
+      bellows.angle = Math.max(-Math.PI + 0.18, bellows.angle - 0.12);
+    } else if (e.code === "ArrowRight") {
+      bellows.angle = Math.min(-0.18, bellows.angle + 0.12);
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "Space" && mode === "playing") {
+      e.preventDefault();
+      releaseGust();
+    }
+  });
+
+  muteBtn.addEventListener("click", () => {
+    muted = !muted;
+    muteBtn.textContent = muted ? "🔇" : "🔊";
+  });
+
+  startBtn.addEventListener("click", () => {
+    ensureAudio();
+    resetGame();
+    mode = "playing";
+    startOverlay.classList.add("hidden");
+    gameoverOverlay.classList.add("hidden");
+    hud.classList.remove("hidden");
+    pressureWrap.classList.remove("hidden");
+  });
+
+  restartBtn.addEventListener("click", () => {
+    ensureAudio();
+    resetGame();
+    mode = "playing";
+    gameoverOverlay.classList.add("hidden");
+    hud.classList.remove("hidden");
+    pressureWrap.classList.remove("hidden");
+  });
+
+  // Spawning
+  let nextId = 1;
+
+  function spawnGeode() {
+    const prismaticChance = Math.min(0.18, 0.04 + wave * 0.015);
+    let type =
+      Math.random() < prismaticChance
+        ? CRYSTAL_TYPES[4]
+        : CRYSTAL_TYPES[Math.floor(Math.random() * 4)];
+
+    const r = 30 + Math.random() * 14 + (type.prismatic ? 4 : 0);
+    const x = Math.max(r + 36, Math.min(W - r - 36, Math.random() * W));
+    const y = -r - 12;
+
+    // Generate rocky polygon vertices
+    const verts = [];
+    const sides = 8 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      const jitter = 0.84 + Math.random() * 0.24;
+      verts.push({ a, d: r * jitter });
+    }
+
+    geodes.push({
+      id: nextId++,
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 32,
+      vy: 28 + Math.random() * 24 + wave * 4,
+      r,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 0.9,
+      verts,
+      type,
+      energy: 0, // 0 -> type.hp
+      flash: 0,
+    });
+  }
+
+  function spawnHazard() {
+    const r = 20 + Math.random() * 6;
+    const x = Math.max(r + 40, Math.min(W - r - 40, Math.random() * W));
+    const y = -r - 10;
+    const dx = bellows.x - x;
+    const dy = bellows.y - y;
+    const len = Math.hypot(dx, dy) || 1;
+    const spd = 80 + wave * 8;
+    hazards.push({
+      x,
+      y,
+      vx: (dx / len) * spd * 0.55,
+      vy: Math.max(60, (dy / len) * spd),
+      r,
+      rot: 0,
+      pushed: false,
+      flash: 0,
+    });
+  }
+
+  function crackGeode(g) {
+    geodesCracked++;
+    combo++;
+    comboTimer = 2.6;
+    const gain = Math.round(g.type.points * (1 + (combo - 1) * 0.35));
+    score += gain;
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem("geodeBellowsBest", String(bestScore));
+    }
+    const newWave = 1 + Math.floor(geodesCracked / 6);
+    if (newWave > wave) {
+      wave = newWave;
+      popups.push({
+        x: W / 2,
+        y: H * 0.28,
+        text: `WAVE ${wave}`,
+        color: "#5ef2d6",
+        life: 1.2,
+        maxLife: 1.2,
+        size: 30,
+      });
+    }
+
+    shake = Math.max(shake, g.type.prismatic ? 12 : 7);
+    playCrackSound(combo);
+
+    // Burst of crystal shards
+    const count = g.type.prismatic ? 28 : 18;
+    for (let i = 0; i < count; i++) {
+      const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.3;
+      const spd = 90 + Math.random() * 240;
+      particles.push({
+        x: g.x,
+        y: g.y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 40,
+        r: 3 + Math.random() * 5,
+        color: i % 2 === 0 ? g.type.inner : g.type.core,
+        life: 0.55 + Math.random() * 0.45,
+        maxLife: 1.0,
+        gravity: 210,
+        shard: true,
+        rot: Math.random() * Math.PI,
+      });
+    }
+
+    popups.push({
+      x: g.x,
+      y: g.y - 10,
+      text: `+${gain}`,
+      color: g.type.core,
+      life: 0.85,
+      maxLife: 0.85,
+      size: combo >= 3 ? 24 : 19,
+    });
+
+    updateHUD();
+  }
+
+  function damageBellows(x, y) {
+    lives--;
+    combo = 0;
+    comboTimer = 0;
+    shake = 14;
+    playHitSound();
+    for (let i = 0; i < 16; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 80 + Math.random() * 190;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r: 3 + Math.random() * 4,
+        color: i % 2 === 0 ? "#ff4d6d" : "#ffd166",
+        life: 0.45 + Math.random() * 0.3,
+        maxLife: 0.75,
+        gravity: 160,
+      });
+    }
+    updateHUD();
+    if (lives <= 0) {
+      mode = "gameover";
+      finalScoreEl.textContent = String(score);
+      finalGeodesEl.textContent = String(geodesCracked);
+      finalBestEl.textContent = String(bestScore);
+      hud.classList.add("hidden");
+      pressureWrap.classList.add("hidden");
+      gameoverOverlay.classList.remove("hidden");
+    }
+  }
+
+  // Update loop
+  function update(dt) {
+    time += dt;
+    shake = Math.max(0, shake - dt * 28);
+
+    // Ambient dust motes always animate
+    for (const m of dustMotes) {
+      m.y += m.vy * dt;
+      m.x += m.vx * dt + Math.sin(time * 1.2 + m.phase) * 8 * dt;
+      if (m.y < -10) {
+        m.y = H + 10;
+        m.x = Math.random() * W;
+      }
+      if (m.x < -10) m.x = W + 10;
+      if (m.x > W + 10) m.x = -10;
+    }
+
+    if (mode !== "playing") return;
+
+    // Bellows charging & animation
+    bellows.cooldown = Math.max(0, bellows.cooldown - dt);
+    bellows.squeeze = Math.max(0, bellows.squeeze - dt * 4.8);
+    if (bellows.charging) {
+      bellows.charge = Math.min(1, bellows.charge + dt * 1.25);
+      pressureFill.style.width = `${Math.round(bellows.charge * 100)}%`;
+    }
+
+    // Combo decay
+    if (comboTimer > 0) {
+      comboTimer -= dt;
+      if (comboTimer <= 0) {
+        combo = 0;
+        updateHUD();
+      }
+    }
+
+    // Spawners
+    spawnTimer -= dt;
+    if (spawnTimer <= 0 && geodes.length < Math.min(9, 4 + wave)) {
+      spawnGeode();
+      spawnTimer = Math.max(0.85, 2.0 - wave * 0.12);
+    }
+
+    hazardTimer -= dt;
+    if (hazardTimer <= 0) {
+      spawnHazard();
+      hazardTimer = Math.max(3.6, 7.2 - wave * 0.35);
+    }
+
+    // Gusts
+    for (let i = gusts.length - 1; i >= 0; i--) {
+      const gu = gusts[i];
+      gu.x += gu.vx * dt;
+      gu.y += gu.vy * dt;
+      gu.vx *= 1 - dt * 1.3;
+      gu.vy *= 1 - dt * 1.3;
+      gu.r += dt * (46 + gu.power * 34);
+      gu.life -= dt;
+      if (gu.life <= 0) {
+        gusts.splice(i, 1);
+        continue;
+      }
+
+      // Hit geodes
+      for (let j = geodes.length - 1; j >= 0; j--) {
+        const g = geodes[j];
+        if (gu.hitIds.has(g.id)) continue;
+        const dx = g.x - gu.x;
+        const dy = g.y - gu.y;
+        if (Math.hypot(dx, dy) < gu.r + g.r) {
+          gu.hitIds.add(g.id);
+          const push = 160 + gu.power * 260;
+          const dist = Math.hypot(dx, dy) || 1;
+          g.vx += (dx / dist) * push * 0.35 + (gu.vx * 0.18);
+          g.vy += (dy / dist) * push * 0.35 + (gu.vy * 0.12) - 45;
+          g.vrot += (Math.random() - 0.5) * 4;
+          g.energy += 42 + gu.power * 75;
+          g.flash = 1;
+
+          // Sparkle feedback on hit
+          for (let k = 0; k < 5; k++) {
+            particles.push({
+              x: g.x + (Math.random() - 0.5) * g.r,
+              y: g.y + (Math.random() - 0.5) * g.r,
+              vx: (Math.random() - 0.5) * 140,
+              vy: (Math.random() - 0.5) * 140,
+              r: 2 + Math.random() * 2.5,
+              color: g.type.core,
+              life: 0.3,
+              maxLife: 0.3,
+              gravity: 60,
+            });
+          }
+
+          if (g.energy >= g.type.hp) {
+            crackGeode(g);
+            geodes.splice(j, 1);
+          }
+        }
+      }
+
+      // Deflect hazards
+      for (let j = hazards.length - 1; j >= 0; j--) {
+        const hz = hazards[j];
+        const dx = hz.x - gu.x;
+        const dy = hz.y - gu.y;
+        if (Math.hypot(dx, dy) < gu.r + hz.r + 6) {
+          const dist = Math.hypot(dx, dy) || 1;
+          hz.vx += (dx / dist) * 320 + gu.vx * 0.45;
+          hz.vy += (dy / dist) * 320 + gu.vy * 0.35 - 120;
+          hz.pushed = true;
+          hz.flash = 1;
+        }
+      }
+    }
+
+    // Geodes
+    for (let i = geodes.length - 1; i >= 0; i--) {
+      const g = geodes[i];
+      g.x += g.vx * dt;
+      g.y += g.vy * dt;
+      g.vx *= 1 - dt * 0.5;
+      g.vy += 12 * dt;
+      g.rot += g.vrot * dt;
+      g.flash = Math.max(0, g.flash - dt * 4);
+
+      // Bounce softly off cave side walls
+      if (g.x < g.r + 16) {
+        g.x = g.r + 16;
+        g.vx = Math.abs(g.vx) * 0.8;
+      } else if (g.x > W - g.r - 16) {
+        g.x = W - g.r - 16;
+        g.vx = -Math.abs(g.vx) * 0.8;
+      }
+
+      if (g.y > H + g.r + 30) {
+        geodes.splice(i, 1);
+        combo = 0;
+        comboTimer = 0;
+        updateHUD();
+      }
+    }
+
+    // Hazards
+    for (let i = hazards.length - 1; i >= 0; i--) {
+      const hz = hazards[i];
+      hz.x += hz.vx * dt;
+      hz.y += hz.vy * dt;
+      hz.rot += dt * 2.8;
+      hz.flash = Math.max(0, hz.flash - dt * 4);
+
+      if (hz.x < -60 || hz.x > W + 60 || hz.y < -80 || hz.y > H + 80) {
+        hazards.splice(i, 1);
+        continue;
+      }
+
+      // Check hit against bellows
+      const d = Math.hypot(hz.x - bellows.x, hz.y - bellows.y);
+      if (d < hz.r + 42) {
+        damageBellows(hz.x, hz.y);
+        hazards.splice(i, 1);
+      }
+    }
+
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += (p.gravity || 0) * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Floating score popups
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const pop = popups[i];
+      pop.y -= 42 * dt;
+      pop.life -= dt;
+      if (pop.life <= 0) popups.splice(i, 1);
+    }
+  }
+
+  // Rendering
+  function drawCrystal(c) {
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(c.angle);
+
+    const pulse = 0.85 + Math.sin(time * 1.6 + c.phase) * 0.15;
+    const hw = c.width / 2;
+
+    ctx.shadowColor = c.color;
+    ctx.shadowBlur = 18 * pulse;
+
+    const grad = ctx.createLinearGradient(0, -hw, c.len, hw);
+    grad.addColorStop(0, c.color);
+    grad.addColorStop(0.65, c.highlight);
+    grad.addColorStop(1, "#ffffff");
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(0, -hw);
+    ctx.lineTo(c.len * 0.72, -hw * 0.82);
+    ctx.lineTo(c.len, 0);
+    ctx.lineTo(c.len * 0.72, hw * 0.82);
+    ctx.lineTo(0, hw);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner facet shine
+    ctx.fillStyle = "rgba(255,255,255,0.28)";
+    ctx.beginPath();
+    ctx.moveTo(0, -hw * 0.2);
+    ctx.lineTo(c.len * 0.72, -hw * 0.6);
+    ctx.lineTo(c.len, 0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  function drawCaveBackground() {
+    // Rich twilight-crystal cavern gradient
+    const bg = ctx.createRadialGradient(W * 0.5, H * 0.32, 40, W * 0.5, H * 0.55, Math.max(W, H) * 0.8);
+    bg.addColorStop(0, "#2f195f");
+    bg.addColorStop(0.42, "#1c103d");
+    bg.addColorStop(0.75, "#110828");
+    bg.addColorStop(1, "#070312");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // Soft colourful nebula light pools
+    const pools = [
+      { x: W * 0.16, y: H * 0.75, r: W * 0.34, c: "rgba(155, 93, 229, 0.18)" },
+      { x: W * 0.84, y: H * 0.72, r: W * 0.34, c: "rgba(0, 245, 212, 0.14)" },
+      { x: W * 0.5, y: H * 0.18, r: W * 0.3, c: "rgba(241, 91, 181, 0.14)" },
+    ];
+    for (const p of pools) {
+      const g = ctx.createRadialGradient(p.x, p.y, 10, p.x, p.y, p.r);
+      g.addColorStop(0, p.c);
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Stalactites on ceiling
+    ctx.fillStyle = "#0e0620";
+    for (const s of stalactites) {
+      ctx.beginPath();
+      ctx.moveTo(s.x - s.w / 2, 0);
+      ctx.lineTo(s.x + s.w / 2, 0);
+      ctx.lineTo(s.x, s.h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Glowing crystal clusters
+    for (const c of caveCrystals) {
+      drawCrystal(c);
+    }
+
+    // Dark cavern floor rim
+    ctx.fillStyle = "#0c051c";
+    ctx.beginPath();
+    ctx.moveTo(0, H);
+    ctx.lineTo(0, H - 52);
+    ctx.quadraticCurveTo(W * 0.25, H - 22, W * 0.5, H - 36);
+    ctx.quadraticCurveTo(W * 0.75, H - 52, W, H - 28);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // Floating bioluminescent dust motes
+    for (const m of dustMotes) {
+      const alpha = 0.28 + Math.sin(time * 2.2 + m.phase) * 0.2;
+      ctx.fillStyle = m.color;
+      ctx.globalAlpha = Math.max(0.08, alpha);
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawGeode(g) {
+    ctx.save();
+    ctx.translate(g.x, g.y);
+    ctx.rotate(g.rot);
+
+    const ratio = Math.min(1, g.energy / g.type.hp);
+
+    // Outer rock shell
+    ctx.shadowColor = g.type.glow;
+    ctx.shadowBlur = 10 + ratio * 26;
+    ctx.fillStyle = g.flash > 0.2 ? "#fff4ff" : "#3a2e4f";
+    ctx.strokeStyle = "#1b122b";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    g.verts.forEach((v, idx) => {
+      const px = Math.cos(v.a) * v.d;
+      const py = Math.sin(v.a) * v.d;
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing inner crystal core peeking through cracks
+    ctx.fillStyle = g.type.inner;
+    ctx.beginPath();
+    g.verts.forEach((v, idx) => {
+      const scale = 0.36 + ratio * 0.36;
+      const px = Math.cos(v.a) * v.d * scale;
+      const py = Math.sin(v.a) * v.d * scale;
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright highlight heart
+    ctx.fillStyle = g.type.core;
+    ctx.globalAlpha = 0.65 + ratio * 0.35;
+    ctx.beginPath();
+    ctx.arc(0, 0, g.r * (0.16 + ratio * 0.16), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Crack lines as energy grows
+    if (ratio > 0.22) {
+      ctx.strokeStyle = g.type.core;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(g.r * 0.72, -g.r * 0.22);
+      if (ratio > 0.5) {
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-g.r * 0.65, g.r * 0.35);
+      }
+      if (ratio > 0.75) {
+        ctx.moveTo(0, 0);
+        ctx.lineTo(g.r * 0.18, g.r * 0.75);
+      }
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawHazard(hz) {
+    ctx.save();
+    ctx.translate(hz.x, hz.y);
+    ctx.rotate(hz.rot);
+    ctx.shadowColor = hz.pushed ? "#5ef2d6" : "#ff4d6d";
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = hz.flash > 0.2 ? "#fff" : hz.pushed ? "#48bfe3" : "#2d0b1e";
+    ctx.strokeStyle = hz.pushed ? "#80ffea" : "#ff4d6d";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const d = i % 2 === 0 ? hz.r * 1.15 : hz.r * 0.55;
+      if (i === 0) ctx.moveTo(Math.cos(a) * d, Math.sin(a) * d);
+      else ctx.lineTo(Math.cos(a) * d, Math.sin(a) * d);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawGust(gu) {
+    const t = gu.life / gu.maxLife;
+    ctx.save();
+    ctx.strokeStyle = gu.power > 0.7 ? `rgba(255, 209, 102, ${t * 0.85})` : `rgba(128, 255, 234, ${t * 0.8})`;
+    ctx.lineWidth = 3 + gu.power * 4;
+    ctx.shadowColor = gu.power > 0.7 ? "#ffd166" : "#5ef2d6";
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.arc(gu.x, gu.y, gu.r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(255, 255, 255, ${t * 0.55})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(gu.x, gu.y, gu.r * 0.65, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBellows() {
+    ctx.save();
+    ctx.translate(bellows.x, bellows.y);
+
+    // Subtle aim sightline when playing
+    if (mode === "playing") {
+      ctx.save();
+      ctx.rotate(bellows.angle);
+      const grad = ctx.createLinearGradient(68, 0, 260, 0);
+      grad.addColorStop(0, "rgba(128, 255, 234, 0.35)");
+      grad.addColorStop(1, "rgba(128, 255, 234, 0)");
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.moveTo(72, 0);
+      ctx.lineTo(250, 0);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.rotate(bellows.angle);
+
+    // Compression factor from either firing squeeze or holding charge
+    const compress = bellows.squeeze * 0.32 - bellows.charge * 0.14;
+    const bodyWidth = 32 * (1 - compress);
+
+    // Brass nozzle
+    const nozzleGrad = ctx.createLinearGradient(26, -10, 70, 10);
+    nozzleGrad.addColorStop(0, "#b07d2b");
+    nozzleGrad.addColorStop(0.5, "#ffd166");
+    nozzleGrad.addColorStop(1, "#e09f3e");
+    ctx.fillStyle = nozzleGrad;
+    ctx.beginPath();
+    ctx.moveTo(22, -11);
+    ctx.lineTo(68, -6);
+    ctx.lineTo(68, 6);
+    ctx.lineTo(22, 11);
+    ctx.closePath();
+    ctx.fill();
+
+    // Nozzle charge glow
+    if (bellows.charge > 0.05) {
+      ctx.shadowColor = "#ffd166";
+      ctx.shadowBlur = 18 * bellows.charge;
+      ctx.fillStyle = `rgba(255, 235, 160, ${bellows.charge})`;
+      ctx.beginPath();
+      ctx.arc(68, 0, 5 + bellows.charge * 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+
+    // Leather bellows accordion body
+    const leatherGrad = ctx.createLinearGradient(-34, -bodyWidth, 24, bodyWidth);
+    leatherGrad.addColorStop(0, "#5c2a4d");
+    leatherGrad.addColorStop(0.5, "#8f3f6a");
+    leatherGrad.addColorStop(1, "#451e3a");
+    ctx.fillStyle = leatherGrad;
+    ctx.beginPath();
+    ctx.moveTo(-34, -bodyWidth * 0.72);
+    ctx.lineTo(24, -13);
+    ctx.lineTo(24, 13);
+    ctx.lineTo(-34, bodyWidth * 0.72);
+    ctx.closePath();
+    ctx.fill();
+
+    // Accordion ribs
+    ctx.strokeStyle = "rgba(255, 209, 102, 0.4)";
+    ctx.lineWidth = 2;
+    for (let i = -2; i <= 2; i++) {
+      const y = (i / 2.5) * bodyWidth * 0.6;
+      ctx.beginPath();
+      ctx.moveTo(-32, y * 1.05);
+      ctx.lineTo(20, y * 0.45);
+      ctx.stroke();
+    }
+
+    // Wood & brass side paddles
+    ctx.fillStyle = "#4e2a1e";
+    ctx.strokeStyle = "#ffd166";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-42, -bodyWidth * 0.78 - 6, 68, 9, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(-42, bodyWidth * 0.78 - 3, 68, 9, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function render() {
+    ctx.save();
+    if (shake > 0.2) {
+      ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    }
+
+    drawCaveBackground();
+
+    for (const gu of gusts) drawGust(gu);
+    for (const g of geodes) drawGeode(g);
+    for (const hz of hazards) drawHazard(hz);
+
+    for (const p of particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      if (p.shard) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.beginPath();
+        ctx.moveTo(0, -p.r);
+        ctx.lineTo(p.r * 0.7, 0);
+        ctx.lineTo(0, p.r * 1.3);
+        ctx.lineTo(-p.r * 0.7, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    drawBellows();
+
+    for (const pop of popups) {
+      const alpha = Math.max(0, pop.life / pop.maxLife);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = `800 ${pop.size}px "Segoe UI", system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = pop.color;
+      ctx.shadowColor = pop.color;
+      ctx.shadowBlur = 10;
+      ctx.fillText(pop.text, pop.x, pop.y);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener("resize", resize);
+  resize();
+  requestAnimationFrame(loop);
+})();

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Geode Bellows — Crystal Cave</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Minimal floating HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-group">
+        <div class="hud-pill">
+          <span class="label">SCORE</span>
+          <span id="score-val" class="value">0</span>
+        </div>
+        <div class="hud-pill">
+          <span class="label">BEST</span>
+          <span id="best-val" class="value">0</span>
+        </div>
+        <div id="combo-pill" class="hud-pill combo hidden">
+          <span class="label">COMBO</span>
+          <span id="combo-val" class="value">x1</span>
+        </div>
+      </div>
+
+      <div class="hud-group right">
+        <div class="hud-pill">
+          <span class="label">WAVE</span>
+          <span id="wave-val" class="value">1</span>
+        </div>
+        <div id="lives-bar" class="hud-pill hearts" aria-label="Lives">
+          <span class="heart">♦</span>
+          <span class="heart">♦</span>
+          <span class="heart">♦</span>
+        </div>
+        <button id="mute-btn" class="icon-btn" title="Toggle sound" aria-label="Toggle sound">🔊</button>
+      </div>
+    </div>
+
+    <!-- Pressure gauge hint -->
+    <div id="pressure-wrap" class="hidden">
+      <span class="pressure-label">PRESSURE</span>
+      <div class="pressure-track">
+        <div id="pressure-fill"></div>
+      </div>
+    </div>
+
+    <!-- Start Overlay -->
+    <div id="start-overlay" class="overlay">
+      <div class="panel">
+        <div class="badge">CRYSTAL CAVE ARCADE</div>
+        <h1>GEODE<br /><span>BELLOWS</span></h1>
+        <p class="subtitle">
+          Aim the brass bellows and pump warm gusts to <strong>crack open glowing geodes</strong> inside the crystal cavern. Deflect dark cave shards before they strike!
+        </p>
+        <div class="controls-grid">
+          <div class="ctrl"><kbd>Mouse / Touch</kbd><span>Aim bellows</span></div>
+          <div class="ctrl"><kbd>Click / Space</kbd><span>Quick puff</span></div>
+          <div class="ctrl"><kbd>Hold &amp; Release</kbd><span>Super blast</span></div>
+        </div>
+        <button id="start-btn" class="primary-btn">ENTER THE CAVE</button>
+      </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-overlay" class="overlay hidden">
+      <div class="panel">
+        <div class="badge warn">BELLOWS PUNCTURED</div>
+        <h2>GAME OVER</h2>
+        <div class="stats-row">
+          <div class="stat">
+            <span class="label">SCORE</span>
+            <span id="final-score" class="value">0</span>
+          </div>
+          <div class="stat">
+            <span class="label">GEODES</span>
+            <span id="final-geodes" class="value">0</span>
+          </div>
+          <div class="stat">
+            <span class="label">BEST</span>
+            <span id="final-best" class="value">0</span>
+          </div>
+        </div>
+        <button id="restart-btn" class="primary-btn">PLAY AGAIN</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
