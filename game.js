@@ -316,7 +316,7 @@
         pipePulses.push({ x1: b.x, y1: b.y - 10, x2: quartzBellows[0].x, y2: quartzBellows[0].y, t: 0, speed: 1.5, color: "#48cae4", targetQuartz: 0 });
         pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[1].x, y2: bladders[1].y + 4, t: 0, speed: 1.9, color: "#c77dff" });
       } else if (idx === bladders.length - 1) {
-        pipePulses.push({ x1: b.x, y1: b.y - 10, x2: quartzBellows[1].x, y2: quartzBellows[1].y, t: 0, speed: 1.5, color: "#ff6ec7", targetQuartz: 1 });
+        pipePulses.push({ x1: b.x, y1: b.y - 10, x2: quartzBellows[2].x, y2: quartzBellows[2].y, t: 0, speed: 1.5, color: "#ff6ec7", targetQuartz: 2 });
         pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[bladders.length - 2].x, y2: bladders[bladders.length - 2].y + 4, t: 0, speed: 1.9, color: "#ffd166" });
       } else {
         pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[idx - 1].x, y2: bladders[idx - 1].y + 4, t: 0, speed: 1.8, color: b.palette.glow });
@@ -373,26 +373,52 @@
   let quartzBellows = [];
 
   function layoutQuartzBellows() {
+    const specs = [
+      { x: 56, y: H * 0.38, side: 1, angle: -0.14, arrayId: 0 },
+      { x: 56, y: H * 0.56, side: 1, angle: -0.34, arrayId: 0 },
+      { x: W - 56, y: H * 0.38, side: -1, angle: Math.PI + 0.14, arrayId: 1 },
+      { x: W - 56, y: H * 0.56, side: -1, angle: Math.PI + 0.34, arrayId: 1 },
+    ];
     if (quartzBellows.length === 0) {
-      quartzBellows = [
-        { x: 56, y: H * 0.44, side: 1, angle: -0.22, charge: 0, cooldown: 0, pulse: 0 },
-        { x: W - 56, y: H * 0.44, side: -1, angle: Math.PI + 0.22, charge: 0, cooldown: 0, pulse: 0 },
-      ];
+      quartzBellows = specs.map((s) => ({
+        x: s.x,
+        y: s.y,
+        side: s.side,
+        angle: s.angle,
+        arrayId: s.arrayId,
+        charge: 0,
+        cooldown: 0,
+        pulse: 0,
+      }));
     } else {
-      quartzBellows[0].x = 56;
-      quartzBellows[0].y = H * 0.44;
-      quartzBellows[1].x = W - 56;
-      quartzBellows[1].y = H * 0.44;
+      specs.forEach((s, i) => {
+        if (quartzBellows[i]) {
+          quartzBellows[i].x = s.x;
+          quartzBellows[i].y = s.y;
+          quartzBellows[i].angle = s.angle;
+        }
+      });
     }
   }
 
-  function activateQuartzBellows(qb) {
+  function activateQuartzBellows(qb, fromSync = false) {
     qb.cooldown = 1.6;
     qb.charge = 0;
     qb.pulse = 1;
-    shake = Math.max(shake, 8);
+    shake = Math.max(shake, fromSync ? 5 : 8);
     playCrackSound(Math.min(7, combo + 3));
-    addForgeHeat(85);
+    addForgeHeat(fromSync ? 55 : 85);
+
+    // Synchronize partner bellows in the same array so they work together
+    if (!fromSync) {
+      setTimeout(() => {
+        for (const other of quartzBellows) {
+          if (other !== qb && other.arrayId === qb.arrayId && other.cooldown <= 0) {
+            activateQuartzBellows(other, true);
+          }
+        }
+      }, 160);
+    }
 
     const speed = 760;
     const nx = qb.x + Math.cos(qb.angle) * 44;
