@@ -83,17 +83,17 @@
       </div>
     </div>
 
-    <!-- Level 1 Complete Overlay -->
+    <!-- Level 1 Complete / Victory Overlay -->
     <div id="level-complete-overlay" class="overlay hidden">
       <div class="panel">
-        <div class="badge">HEARTHS IGNITED</div>
-        <h2>LEVEL 1 COMPLETE!</h2>
+        <div class="badge">FOUNDRY MASTERED</div>
+        <h2>VICTORY!</h2>
         <p class="subtitle">
-          Both linked hearths reached their required temperature! The crystal foundry is blazing at full resonance.
+          All crystal foundry phases completed before time ran out!
         </p>
         <div class="stats-row">
           <div class="stat">
-            <span class="label">SCORE</span>
+            <span class="label">FINAL SCORE</span>
             <span id="lc-score" class="value">0</span>
           </div>
           <div class="stat">
@@ -105,7 +105,25 @@
             <span id="lc-temp" class="value">0°C</span>
           </div>
         </div>
-        <button id="lc-replay-btn" class="primary-btn">PLAY AGAIN</button>
+        <div class="results-list">
+          <div class="result-item">
+            <span>Phase 1: Crystal Pipes Cleared</span>
+            <span id="lc-pipes" class="res-ok">2/2 ✓</span>
+          </div>
+          <div class="result-item">
+            <span>Phase 2: Linked Hearths Balanced</span>
+            <span id="lc-hearths" class="res-ok">2/2 ✓</span>
+          </div>
+          <div class="result-item">
+            <span>Phase 3: Output Chute Triggered</span>
+            <span id="lc-chutes" class="res-ok">1/1 ✓</span>
+          </div>
+          <div class="result-item">
+            <span>Time Remaining</span>
+            <span id="lc-time" class="res-time">0:00</span>
+          </div>
+        </div>
+        <button id="lc-replay-btn" class="primary-btn">RESTART</button>
       </div>
     </div>
 

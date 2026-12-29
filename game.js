@@ -30,6 +30,10 @@
   const lcScoreEl = document.getElementById("lc-score");
   const lcGeodesEl = document.getElementById("lc-geodes");
   const lcTempEl = document.getElementById("lc-temp");
+  const lcPipesEl = document.getElementById("lc-pipes");
+  const lcHearthsEl = document.getElementById("lc-hearths");
+  const lcChutesEl = document.getElementById("lc-chutes");
+  const lcTimeEl = document.getElementById("lc-time");
   const finalScoreEl = document.getElementById("final-score");
   const finalGeodesEl = document.getElementById("final-geodes");
   const finalBestEl = document.getElementById("final-best");
@@ -1170,6 +1174,11 @@
         lcScoreEl.textContent = String(score);
         lcGeodesEl.textContent = String(geodesCracked);
         lcTempEl.textContent = `${Math.round(forgeTemp)}°C`;
+        lcPipesEl.textContent = `${clearedPipes}/2 ✓`;
+        lcHearthsEl.textContent = `${litHearths}/2 ✓`;
+        lcChutesEl.textContent = `${totalChutes}/1+ ✓`;
+        const remSecs = Math.ceil(timeLeft);
+        lcTimeEl.textContent = `${Math.floor(remSecs / 60)}:${String(remSecs % 60).padStart(2, "0")}`;
         hud.classList.add("hidden");
         pressureWrap.classList.add("hidden");
         levelCompleteOverlay.classList.remove("hidden");

@@ -391,6 +391,35 @@ h2 {
   color: var(--accent-3);
 }
 
+.results-list {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 22px;
+  text-align: left;
+}
+
+.result-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: var(--muted);
+}
+
+.res-ok {
+  font-weight: 800;
+  color: #5ef2d6;
+}
+
+.res-time {
+  font-weight: 800;
+  color: #ffd166;
+}
+
 .primary-btn {
   width: 100%;
   padding: 14px 22px;
