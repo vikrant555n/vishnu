@@ -211,6 +211,7 @@
     buildCaveBackdrop();
     if (typeof layoutBladders === "function") layoutBladders();
     if (typeof layoutQuartzBellows === "function") layoutQuartzBellows();
+    if (typeof layoutHearths === "function") layoutHearths();
   }
 
   // Game State
@@ -414,6 +415,22 @@
     }
   }
 
+  let hearths = [];
+
+  function layoutHearths() {
+    if (hearths.length === 0) {
+      hearths = [
+        { x: W * 0.34, y: H - 150, heat: 72, flare: 0, label: "HEARTH I" },
+        { x: W * 0.66, y: H - 150, heat: 72, flare: 0, label: "HEARTH II" },
+      ];
+    } else {
+      hearths[0].x = W * 0.34;
+      hearths[0].y = H - 150;
+      hearths[1].x = W * 0.66;
+      hearths[1].y = H - 150;
+    }
+  }
+
   let geodes = [];
   let hazards = [];
   let gusts = [];
@@ -448,6 +465,11 @@
       qb.charge = 0;
       qb.cooldown = 0;
       qb.pulse = 0;
+    });
+    layoutHearths();
+    hearths.forEach((h) => {
+      h.heat = 72;
+      h.flare = 0;
     });
     geodes = [];
     hazards = [];
@@ -921,6 +943,28 @@
       }
     }
 
+    // Update two linked hearths (cool down slowly, equalize heat across thermal link)
+    if (hearths.length === 2) {
+      const [h1, h2] = hearths;
+      const coolRate = 5.5 + wave * 0.35;
+      h1.heat = Math.max(0, h1.heat - dt * coolRate);
+      h2.heat = Math.max(0, h2.heat - dt * coolRate);
+      h1.flare = Math.max(0, h1.flare - dt * 2.5);
+      h2.flare = Math.max(0, h2.flare - dt * 2.5);
+
+      // Share heat between the two linked hearths
+      const diff = (h1.heat - h2.heat) * Math.min(1, dt * 1.4);
+      h1.heat -= diff;
+      h2.heat += diff;
+
+      // Sync ambient forge temperature upward slightly when hearths are blazing
+      const avgHeat = (h1.heat + h2.heat) * 0.5;
+      if (avgHeat > 60) {
+        forgeTemp = Math.min(1000, forgeTemp + dt * 18);
+        updateTempHUD();
+      }
+    }
+
     // Update quartz-facet bellows
     for (const qb of quartzBellows) {
       if (qb.cooldown > 0) qb.cooldown = Math.max(0, qb.cooldown - dt);
@@ -942,6 +986,16 @@
       if (gu.life <= 0) {
         gusts.splice(i, 1);
         continue;
+      }
+
+      // Fan linked hearths when airflow passes over them
+      for (const h of hearths) {
+        const d = Math.hypot(h.x - gu.x, h.y - gu.y);
+        if (d < gu.r + 42) {
+          h.heat = Math.min(100, h.heat + dt * (65 + gu.power * 55));
+          h.flare = Math.max(h.flare, 0.7);
+          addForgeHeat(dt * 42);
+        }
       }
 
       // Activate quartz-facet bellows when air pressure reaches them
@@ -1286,6 +1340,84 @@
     ctx.arc(gu.x, gu.y, gu.r * 0.65, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  }
+
+  function drawHearths() {
+    if (hearths.length < 2) return;
+    const [h1, h2] = hearths;
+    const linkHeat = Math.min(h1.heat, h2.heat) / 100;
+
+    // Glowing thermal link bridge connecting the two hearths
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 165, 90, ${0.2 + linkHeat * 0.55})`;
+    ctx.lineWidth = 4 + linkHeat * 4;
+    ctx.shadowColor = "#ff9f1c";
+    ctx.shadowBlur = 10 + linkHeat * 14;
+    ctx.beginPath();
+    ctx.moveTo(h1.x, h1.y + 6);
+    ctx.quadraticCurveTo(W * 0.5, h1.y + 30, h2.x, h2.y + 6);
+    ctx.stroke();
+
+    // Flowing ember dashes along the link
+    ctx.setLineDash([8, 12]);
+    ctx.lineDashOffset = -time * (45 + linkHeat * 80);
+    ctx.strokeStyle = "#ffd166";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    for (const h of hearths) {
+      const ratio = Math.max(0, Math.min(1, h.heat / 100));
+      const flameH = 14 + ratio * 38 + h.flare * 12 + Math.sin(time * 12 + h.x) * 4;
+
+      ctx.save();
+      ctx.translate(h.x, h.y);
+
+      // Flame glow
+      ctx.shadowColor = ratio > 0.55 ? "#ff9f1c" : "#ff6b35";
+      ctx.shadowBlur = 12 + ratio * 24 + h.flare * 12;
+
+      // Outer flame
+      const fGrad = ctx.createLinearGradient(0, 0, 0, -flameH);
+      fGrad.addColorStop(0, ratio > 0.3 ? "#ff5e3a" : "#7d3c3c");
+      fGrad.addColorStop(0.55, ratio > 0.3 ? "#ffd166" : "#b86b35");
+      fGrad.addColorStop(1, ratio > 0.7 ? "#80ffea" : "#fff5cc");
+      ctx.fillStyle = fGrad;
+      ctx.beginPath();
+      ctx.moveTo(-18, 0);
+      ctx.quadraticCurveTo(-20, -flameH * 0.55, 0, -flameH);
+      ctx.quadraticCurveTo(20, -flameH * 0.55, 18, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.shadowBlur = 0;
+
+      // Ornate stone & brass crucible basin
+      ctx.fillStyle = "#2b1c3d";
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-26, -2);
+      ctx.lineTo(26, -2);
+      ctx.lineTo(20, 14);
+      ctx.lineTo(-20, 14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Mini heat bar under hearth
+      ctx.fillStyle = "rgba(10, 6, 20, 0.85)";
+      ctx.beginPath();
+      ctx.roundRect(-24, 19, 48, 6, 3);
+      ctx.fill();
+      ctx.fillStyle = ratio > 0.65 ? "#5ef2d6" : ratio > 0.35 ? "#ffd166" : "#ff4d6d";
+      ctx.beginPath();
+      ctx.roundRect(-24, 19, 48 * ratio, 6, 3);
+      ctx.fill();
+
+      ctx.restore();
+    }
   }
 
   function drawCrystalPipe(x1, y1, x2, y2, tint) {
@@ -1787,6 +1919,7 @@
     ctx.globalAlpha = 1;
 
     drawCrystalPipes();
+    drawHearths();
     drawAirflowConnections();
     drawQuartzBellows();
     drawBladders();
