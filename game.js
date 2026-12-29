@@ -292,6 +292,21 @@
     shake = Math.max(shake, 5 + power * 7);
     playPuffSound(Math.min(1, power + 0.25));
 
+    // Send a compressed-air pulse through the crystal pipes to connected machines
+    if (bladders.length >= 3 && quartzBellows.length >= 2) {
+      const idx = bladders.indexOf(b);
+      if (idx === 0) {
+        pipePulses.push({ x1: b.x, y1: b.y - 10, x2: quartzBellows[0].x, y2: quartzBellows[0].y, t: 0, speed: 1.5, color: "#d37dff", targetQuartz: 0 });
+        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[1].x, y2: bladders[1].y + 4, t: 0, speed: 1.9, color: "#48cae4" });
+      } else if (idx === 2) {
+        pipePulses.push({ x1: b.x, y1: b.y - 10, x2: quartzBellows[1].x, y2: quartzBellows[1].y, t: 0, speed: 1.5, color: "#ff6ec7", targetQuartz: 1 });
+        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[1].x, y2: bladders[1].y + 4, t: 0, speed: 1.9, color: "#48cae4" });
+      } else if (idx === 1) {
+        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[0].x, y2: bladders[0].y + 4, t: 0, speed: 1.8, color: "#c77dff" });
+        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[2].x, y2: bladders[2].y + 4, t: 0, speed: 1.8, color: "#ff6ec7" });
+      }
+    }
+
     // Launch a twin/wide vertical mega-gust from the air bladder
     const speed = 560 + power * 420;
     gusts.push({
@@ -399,6 +414,7 @@
   let gusts = [];
   let particles = [];
   let popups = [];
+  let pipePulses = [];
 
   bestEl.textContent = String(bestScore);
 
@@ -432,6 +448,7 @@
     gusts = [];
     particles = [];
     popups = [];
+    pipePulses = [];
     player.x = W / 2;
     player.y = H - 78;
     player.vx = 0;
@@ -862,6 +879,23 @@
       hazardTimer = Math.max(3.6, 7.2 - wave * 0.35);
     }
 
+    // Update crystal pipe compressed-air pulses
+    for (let i = pipePulses.length - 1; i >= 0; i--) {
+      const pp = pipePulses[i];
+      pp.t += pp.speed * dt;
+      if (pp.t >= 1) {
+        if (typeof pp.targetQuartz === "number" && quartzBellows[pp.targetQuartz]) {
+          const qb = quartzBellows[pp.targetQuartz];
+          if (qb.cooldown <= 0) {
+            qb.charge = Math.min(1, qb.charge + 0.52);
+            qb.pulse = Math.max(qb.pulse, 0.45);
+            if (qb.charge >= 1) activateQuartzBellows(qb);
+          }
+        }
+        pipePulses.splice(i, 1);
+      }
+    }
+
     // Update quartz-facet bellows
     for (const qb of quartzBellows) {
       if (qb.cooldown > 0) qb.cooldown = Math.max(0, qb.cooldown - dt);
@@ -1227,6 +1261,74 @@
     ctx.arc(gu.x, gu.y, gu.r * 0.65, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  }
+
+  function drawCrystalPipe(x1, y1, x2, y2, tint) {
+    const angle = Math.atan2(y2 - y1, x2 - x1);
+    const len = Math.hypot(x2 - x1, y2 - y1);
+
+    ctx.save();
+    ctx.translate(x1, y1);
+    ctx.rotate(angle);
+
+    // Outer glass crystal shell
+    ctx.fillStyle = "rgba(180, 235, 255, 0.16)";
+    ctx.strokeStyle = tint;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(0, -8, len, 16, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner specular highlight
+    ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+    ctx.fillRect(6, -5, Math.max(0, len - 12), 3);
+
+    // Brass flange collars at both ends and midpoint
+    ctx.fillStyle = "#c99738";
+    ctx.strokeStyle = "#5c3d1e";
+    ctx.lineWidth = 1.2;
+    const collars = len > 180 ? [0, len * 0.5, len - 10] : [0, len - 10];
+    for (const cx of collars) {
+      ctx.beginPath();
+      ctx.roundRect(cx, -11, 10, 22, 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawCrystalPipes() {
+    if (bladders.length < 3 || quartzBellows.length < 2) return;
+    const [leftB, midB, rightB] = bladders;
+    const [leftQ, rightQ] = quartzBellows;
+
+    // Horizontal manifold connecting the three floor air bladders
+    drawCrystalPipe(leftB.x, leftB.y + 4, midB.x, midB.y + 4, "rgba(130, 220, 255, 0.65)");
+    drawCrystalPipe(midB.x, midB.y + 4, rightB.x, rightB.y + 4, "rgba(130, 220, 255, 0.65)");
+
+    // Riser crystal pipes connecting side air bladders to quartz-facet bellows
+    drawCrystalPipe(leftB.x, leftB.y - 10, leftQ.x, leftQ.y, "rgba(211, 125, 255, 0.68)");
+    drawCrystalPipe(rightB.x, rightB.y - 10, rightQ.x, rightQ.y, "rgba(255, 110, 199, 0.68)");
+
+    // Traveling compressed-air pressure pulses inside the crystal pipes
+    for (const pp of pipePulses) {
+      const px = pp.x1 + (pp.x2 - pp.x1) * pp.t;
+      const py = pp.y1 + (pp.y2 - pp.y1) * pp.t;
+      ctx.save();
+      ctx.fillStyle = pp.color;
+      ctx.shadowColor = pp.color;
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.arc(px, py, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   function drawAirflowCurve(x1, y1, cx, cy, x2, y2, color, boost) {
@@ -1659,6 +1761,7 @@
     }
     ctx.globalAlpha = 1;
 
+    drawCrystalPipes();
     drawAirflowConnections();
     drawQuartzBellows();
     drawBladders();
