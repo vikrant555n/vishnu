@@ -1104,6 +1104,7 @@
     // Update output chutes
     for (const c of outputChutes) {
       if (c.flash > 0) c.flash = Math.max(0, c.flash - dt * 2.8);
+      if (c.starved > 0) c.starved = Math.max(0, c.starved - dt * 1.8);
       if (c.charge > 0) c.charge = Math.max(0, c.charge - dt * 0.08);
     }
 
@@ -1130,12 +1131,20 @@
         continue;
       }
 
-      // Deliver airflow into output chutes
-      for (const c of outputChutes) {
+      // Deliver airflow into output chutes (competing for limited airflow supply)
+      for (let ci = 0; ci < outputChutes.length; ci++) {
+        const c = outputChutes[ci];
         const d = Math.hypot(c.x - gu.x, c.y - gu.y);
         if (d < gu.r + 44) {
-          c.charge = Math.min(1, c.charge + dt * (1.2 + gu.power * 0.9));
+          const gain = dt * (1.2 + gu.power * 0.9);
+          c.charge = Math.min(1, c.charge + gain);
           c.flash = Math.max(c.flash, 0.55);
+          // Divert airflow away from the competing chute
+          const other = outputChutes[ci === 0 ? 1 : 0];
+          if (other) {
+            other.charge = Math.max(0, other.charge - gain * 0.55);
+            other.starved = 0.45;
+          }
           if (c.charge >= 1) {
             triggerChuteOutput(c);
           }
@@ -1703,10 +1712,17 @@
       ctx.beginPath();
       ctx.roundRect(-24, 30, 48, 6, 3);
       ctx.fill();
-      ctx.fillStyle = "#5ef2d6";
+      ctx.fillStyle = c.starved > 0.05 ? "#ff4d6d" : "#5ef2d6";
       ctx.beginPath();
       ctx.roundRect(-24, 30, 48 * c.charge, 6, 3);
       ctx.fill();
+
+      if (c.starved > 0.08) {
+        ctx.fillStyle = "#ff85b3";
+        ctx.font = '800 9px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillText("DIVERTED", 0, 48);
+      }
 
       ctx.restore();
     }
