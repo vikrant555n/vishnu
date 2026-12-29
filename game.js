@@ -13,6 +13,9 @@
   const waveEl = document.getElementById("wave-val");
   const timerPill = document.getElementById("timer-pill");
   const timerEl = document.getElementById("timer-val");
+  const objPipesEl = document.getElementById("obj-pipes");
+  const objHearthsEl = document.getElementById("obj-hearths");
+  const objChutesEl = document.getElementById("obj-chutes");
   const tempFill = document.getElementById("temp-fill");
   const tempEl = document.getElementById("temp-val");
   const livesBar = document.getElementById("lives-bar");
@@ -1147,8 +1150,20 @@
         updateTempHUD();
       }
 
-      // Check Level 1 completion: both hearths reach their distinct required temperatures
-      if (h1.heat >= h1.targetHeat && h2.heat >= h2.targetHeat) {
+      // Update Final Puzzle objective checklist
+      const clearedPipes = pipeBlocks.filter((pb) => !pb.blocked).length;
+      const litHearths = (h1.heat >= h1.targetHeat ? 1 : 0) + (h2.heat >= h2.targetHeat ? 1 : 0);
+      const totalChutes = outputChutes.reduce((sum, c) => sum + c.outputs, 0);
+
+      objPipesEl.textContent = `Pipes ${clearedPipes}/2`;
+      objPipesEl.classList.toggle("done", clearedPipes >= 2);
+      objHearthsEl.textContent = `Hearths ${litHearths}/2`;
+      objHearthsEl.classList.toggle("done", litHearths >= 2);
+      objChutesEl.textContent = `Chute ${Math.min(1, totalChutes)}/1`;
+      objChutesEl.classList.toggle("done", totalChutes >= 1);
+
+      // Check Final Puzzle completion: all systems balanced together
+      if (clearedPipes >= 2 && litHearths >= 2 && totalChutes >= 1) {
         mode = "complete";
         playCrackSound(6);
         setTimeout(() => playCrackSound(7), 140);

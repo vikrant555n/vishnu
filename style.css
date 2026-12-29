@@ -207,6 +207,29 @@ body {
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
 }
 
+.objectives-bar {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.obj-chip {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(15, 9, 32, 0.78);
+  border: 1px solid rgba(255, 209, 102, 0.35);
+  color: #ffd166;
+}
+
+.obj-chip.done {
+  border-color: rgba(94, 242, 214, 0.8);
+  color: #5ef2d6;
+  background: rgba(18, 42, 46, 0.8);
+}
+
 .pressure-track {
   width: 170px;
   height: 8px;
