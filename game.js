@@ -1287,6 +1287,100 @@
     ctx.restore();
   }
 
+  function drawForgeArchitecture() {
+    // Distant cavern archways framing 3 connected forge areas
+    const bays = [
+      { cx: W * 0.2, y: H * 0.62, rx: W * 0.14, ry: H * 0.3, glow: "rgba(155, 93, 229, 0.18)" },
+      { cx: W * 0.5, y: H * 0.56, rx: W * 0.18, ry: H * 0.38, glow: "rgba(94, 242, 214, 0.14)" },
+      { cx: W * 0.8, y: H * 0.62, rx: W * 0.14, ry: H * 0.3, glow: "rgba(241, 91, 181, 0.16)" },
+    ];
+
+    for (const b of bays) {
+      // Soft glowing recess inside each forge chamber
+      const rad = ctx.createRadialGradient(b.cx, b.y, 12, b.cx, b.y, Math.max(b.rx, b.ry));
+      rad.addColorStop(0, b.glow);
+      rad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.ellipse(b.cx, b.y, b.rx, b.ry, 0, Math.PI, 0, false);
+      ctx.lineTo(b.cx + b.rx, H);
+      ctx.lineTo(b.cx - b.rx, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // Carved stone archway rim
+      ctx.strokeStyle = "rgba(180, 145, 255, 0.16)";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.ellipse(b.cx, b.y, b.rx, b.ry, 0, Math.PI, 0, false);
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(255, 209, 102, 0.18)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(b.cx, b.y, b.rx - 7, b.ry - 7, 0, Math.PI, 0, false);
+      ctx.stroke();
+    }
+
+    // Two stone & brass dividing pillars between forge chambers
+    const pillars = [W * 0.34, W * 0.66];
+    for (const px of pillars) {
+      const pGrad = ctx.createLinearGradient(px - 18, 0, px + 18, 0);
+      pGrad.addColorStop(0, "#120926");
+      pGrad.addColorStop(0.5, "#261748");
+      pGrad.addColorStop(1, "#0f0720");
+      ctx.fillStyle = pGrad;
+      ctx.fillRect(px - 18, 0, 36, H - 40);
+
+      // Brass band rings on pillars
+      ctx.fillStyle = "rgba(201, 151, 56, 0.35)";
+      for (const py of [H * 0.28, H * 0.56, H * 0.78]) {
+        ctx.fillRect(px - 22, py, 44, 6);
+      }
+    }
+
+    // Connected stone catwalk bridge linking the three forge areas
+    const catY = H - 96;
+    ctx.fillStyle = "rgba(24, 14, 48, 0.78)";
+    ctx.fillRect(0, catY, W, 10);
+    ctx.fillStyle = "rgba(255, 209, 102, 0.22)";
+    ctx.fillRect(0, catY, W, 2);
+
+    // Subtle bridge railing posts
+    ctx.fillStyle = "rgba(180, 145, 255, 0.18)";
+    for (let x = 40; x < W; x += 64) {
+      ctx.fillRect(x, catY - 10, 3, 10);
+    }
+
+    // Hanging crystal lantern chandeliers inside each chamber
+    const lanterns = [
+      { x: W * 0.2, y: H * 0.2, c: "#d37dff" },
+      { x: W * 0.5, y: H * 0.14, c: "#5ef2d6" },
+      { x: W * 0.8, y: H * 0.2, c: "#ff6ec7" },
+    ];
+    for (const l of lanterns) {
+      ctx.strokeStyle = "rgba(255, 209, 102, 0.3)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(l.x, 0);
+      ctx.lineTo(l.x, l.y);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.fillStyle = l.c;
+      ctx.shadowColor = l.c;
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.moveTo(l.x, l.y - 8);
+      ctx.lineTo(l.x + 7, l.y + 4);
+      ctx.lineTo(l.x, l.y + 14);
+      ctx.lineTo(l.x - 7, l.y + 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function drawCaveBackground() {
     // Rich twilight-crystal cavern gradient
     const bg = ctx.createRadialGradient(W * 0.5, H * 0.32, 40, W * 0.5, H * 0.55, Math.max(W, H) * 0.8);
@@ -1310,6 +1404,8 @@
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, H);
     }
+
+    drawForgeArchitecture();
 
     // Stalactites on ceiling
     ctx.fillStyle = "#0e0620";
