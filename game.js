@@ -208,6 +208,7 @@
     }
     buildCaveBackdrop();
     if (typeof layoutBladders === "function") layoutBladders();
+    if (typeof layoutQuartzBellows === "function") layoutQuartzBellows();
   }
 
   // Game State
@@ -337,6 +338,62 @@
     return best;
   }
 
+  let quartzBellows = [];
+
+  function layoutQuartzBellows() {
+    if (quartzBellows.length === 0) {
+      quartzBellows = [
+        { x: 56, y: H * 0.44, side: 1, angle: -0.22, charge: 0, cooldown: 0, pulse: 0 },
+        { x: W - 56, y: H * 0.44, side: -1, angle: Math.PI + 0.22, charge: 0, cooldown: 0, pulse: 0 },
+      ];
+    } else {
+      quartzBellows[0].x = 56;
+      quartzBellows[0].y = H * 0.44;
+      quartzBellows[1].x = W - 56;
+      quartzBellows[1].y = H * 0.44;
+    }
+  }
+
+  function activateQuartzBellows(qb) {
+    qb.cooldown = 1.6;
+    qb.charge = 0;
+    qb.pulse = 1;
+    shake = Math.max(shake, 8);
+    playCrackSound(Math.min(7, combo + 3));
+
+    const speed = 760;
+    const nx = qb.x + Math.cos(qb.angle) * 44;
+    const ny = qb.y + Math.sin(qb.angle) * 44;
+    gusts.push({
+      x: nx,
+      y: ny,
+      vx: Math.cos(qb.angle) * speed,
+      vy: Math.sin(qb.angle) * speed,
+      r: 44,
+      power: 1.15,
+      life: 1.05,
+      maxLife: 1.05,
+      hitIds: new Set(),
+      fromQuartz: true,
+    });
+
+    for (let i = 0; i < 16; i++) {
+      const a = qb.angle + (Math.random() - 0.5) * 0.6;
+      const spd = 200 + Math.random() * 280;
+      particles.push({
+        x: nx,
+        y: ny,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r: 2.5 + Math.random() * 4,
+        color: i % 2 === 0 ? "#e0aaff" : "#80ffea",
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+        gravity: -20,
+      });
+    }
+  }
+
   let geodes = [];
   let hazards = [];
   let gusts = [];
@@ -363,6 +420,12 @@
       b.charging = false;
       b.refill = 0;
       b.bounce = 0;
+    });
+    layoutQuartzBellows();
+    quartzBellows.forEach((qb) => {
+      qb.charge = 0;
+      qb.cooldown = 0;
+      qb.pulse = 0;
     });
     geodes = [];
     hazards = [];
@@ -799,6 +862,15 @@
       hazardTimer = Math.max(3.6, 7.2 - wave * 0.35);
     }
 
+    // Update quartz-facet bellows
+    for (const qb of quartzBellows) {
+      if (qb.cooldown > 0) qb.cooldown = Math.max(0, qb.cooldown - dt);
+      if (qb.pulse > 0) qb.pulse = Math.max(0, qb.pulse - dt * 2.5);
+      if (qb.charge > 0 && qb.cooldown <= 0) {
+        qb.charge = Math.max(0, qb.charge - dt * 0.25);
+      }
+    }
+
     // Gusts
     for (let i = gusts.length - 1; i >= 0; i--) {
       const gu = gusts[i];
@@ -811,6 +883,21 @@
       if (gu.life <= 0) {
         gusts.splice(i, 1);
         continue;
+      }
+
+      // Activate quartz-facet bellows when air pressure reaches them
+      if (!gu.fromQuartz) {
+        for (const qb of quartzBellows) {
+          if (qb.cooldown > 0) continue;
+          const d = Math.hypot(qb.x - gu.x, qb.y - gu.y);
+          if (d < gu.r + 44) {
+            qb.charge = Math.min(1, qb.charge + 0.55 + gu.power * 0.6);
+            qb.pulse = Math.max(qb.pulse, 0.5);
+            if (qb.charge >= 1) {
+              activateQuartzBellows(qb);
+            }
+          }
+        }
       }
 
       // Hit geodes
@@ -1142,6 +1229,63 @@
     ctx.restore();
   }
 
+  function drawQuartzBellows() {
+    for (const qb of quartzBellows) {
+      ctx.save();
+      ctx.translate(qb.x, qb.y);
+      ctx.rotate(qb.angle);
+
+      const scaleX = 1 - qb.pulse * 0.2;
+      const glow = 8 + qb.charge * 22 + qb.pulse * 26;
+
+      // Brass wall mount
+      ctx.fillStyle = "#4d351b";
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-24, -28, 18, 56, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Quartz-facet accordion body
+      ctx.save();
+      ctx.scale(scaleX, 1);
+      ctx.shadowColor = qb.cooldown > 0 ? "#5ef2d6" : "#d37dff";
+      ctx.shadowBlur = glow;
+      const qGrad = ctx.createLinearGradient(-8, -24, 34, 24);
+      qGrad.addColorStop(0, "rgba(211, 125, 255, 0.82)");
+      qGrad.addColorStop(0.55, "rgba(128, 255, 234, 0.9)");
+      qGrad.addColorStop(1, "rgba(255, 255, 255, 0.95)");
+      ctx.fillStyle = qGrad;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-8, -24);
+      ctx.lineTo(14, -18);
+      ctx.lineTo(36, -8);
+      ctx.lineTo(44, 0);
+      ctx.lineTo(36, 8);
+      ctx.lineTo(14, 18);
+      ctx.lineTo(-8, 24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner facet lines
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(4, -21);
+      ctx.lineTo(4, 21);
+      ctx.moveTo(18, -16);
+      ctx.lineTo(18, 16);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+    }
+  }
+
   function drawBladders() {
     for (const b of bladders) {
       ctx.save();
@@ -1421,6 +1565,7 @@
     }
     ctx.globalAlpha = 1;
 
+    drawQuartzBellows();
     drawBladders();
     drawPlayer();
     drawBellows();
