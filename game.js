@@ -1229,6 +1229,100 @@
     ctx.restore();
   }
 
+  function drawAirflowCurve(x1, y1, cx, cy, x2, y2, color, boost) {
+    ctx.save();
+    // Subtle translucent base conduit
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.14 + boost * 0.25;
+    ctx.lineWidth = 4 + boost * 4;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(cx, cy, x2, y2);
+    ctx.stroke();
+
+    // Animated flowing dashes
+    ctx.globalAlpha = 0.45 + boost * 0.5;
+    ctx.lineWidth = 2 + boost * 1.8;
+    ctx.setLineDash([12, 16]);
+    ctx.lineDashOffset = -time * (70 + boost * 170);
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 8 + boost * 12;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(cx, cy, x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Moving glowing airflow beads
+    const beadCount = 3;
+    for (let i = 0; i < beadCount; i++) {
+      const t = ((time * (0.38 + boost * 0.55) + i / beadCount) % 1);
+      const inv = 1 - t;
+      const bx = inv * inv * x1 + 2 * inv * t * cx + t * t * x2;
+      const by = inv * inv * y1 + 2 * inv * t * cy + t * t * y2;
+      ctx.fillStyle = "#ffffff";
+      ctx.globalAlpha = 0.55 + boost * 0.45;
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.2 + boost * 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawAirflowConnections() {
+    if (bladders.length < 3 || quartzBellows.length < 2) return;
+    const [leftB, midB, rightB] = bladders;
+    const [leftQ, rightQ] = quartzBellows;
+
+    const leftBoost = Math.max(leftB.compress, leftB.bounce, leftQ.pulse * 0.8);
+    const rightBoost = Math.max(rightB.compress, rightB.bounce, rightQ.pulse * 0.8);
+    const midBoost = Math.max(midB.compress, midB.bounce, bellows.charge * 0.8);
+
+    // Left air bladder -> Left quartz-facet bellows
+    drawAirflowCurve(
+      leftB.x, leftB.y - 26,
+      leftB.x * 0.45, (leftB.y + leftQ.y) * 0.52,
+      leftQ.x, leftQ.y,
+      "#c77dff",
+      leftBoost
+    );
+
+    // Right air bladder -> Right quartz-facet bellows
+    drawAirflowCurve(
+      rightB.x, rightB.y - 26,
+      rightB.x + (W - rightB.x) * 0.55, (rightB.y + rightQ.y) * 0.52,
+      rightQ.x, rightQ.y,
+      "#ff6ec7",
+      rightBoost
+    );
+
+    // Center air bladder -> Left & right quartz-facet bellows
+    drawAirflowCurve(
+      midB.x, midB.y - 28,
+      midB.x * 0.62, midB.y - 110,
+      leftQ.x + 12, leftQ.y + 8,
+      "#48cae4",
+      midBoost * 0.8
+    );
+    drawAirflowCurve(
+      midB.x, midB.y - 28,
+      midB.x + (W - midB.x) * 0.38, midB.y - 110,
+      rightQ.x - 12, rightQ.y + 8,
+      "#48cae4",
+      midBoost * 0.8
+    );
+
+    // Center air bladder -> Player's handheld bellows
+    drawAirflowCurve(
+      midB.x, midB.y - 20,
+      (midB.x + bellows.x) * 0.5, Math.max(midB.y, bellows.y) + 28,
+      bellows.x, bellows.y + 8,
+      "#80ffea",
+      midBoost
+    );
+  }
+
   function drawQuartzBellows() {
     for (const qb of quartzBellows) {
       ctx.save();
@@ -1565,6 +1659,7 @@
     }
     ctx.globalAlpha = 1;
 
+    drawAirflowConnections();
     drawQuartzBellows();
     drawBladders();
     drawPlayer();
