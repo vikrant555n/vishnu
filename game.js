@@ -207,6 +207,7 @@
       player.y = Math.max(H - 170, Math.min(H - 68, player.y || H - 78));
     }
     buildCaveBackdrop();
+    if (typeof layoutBladders === "function") layoutBladders();
   }
 
   // Game State
@@ -246,6 +247,96 @@
     cooldown: 0,
   };
 
+  let bladders = [];
+  let activeBladder = null;
+
+  function layoutBladders() {
+    const positions = [0.22, 0.5, 0.78];
+    const colors = [
+      { body: "#7b2cbf", glow: "#c77dff", gust: "#e0aaff" },
+      { body: "#0077b6", glow: "#48cae4", gust: "#90e0ef" },
+      { body: "#b5179e", glow: "#ff6ec7", gust: "#ffc2e2" },
+    ];
+    if (bladders.length === 0) {
+      bladders = positions.map((px, i) => ({
+        x: W * px,
+        y: H - 56,
+        rx: 38,
+        ry: 24,
+        px,
+        compress: 0, // 0 relaxed -> 1 fully compressed
+        targetCompress: 0,
+        charging: false,
+        refill: 0, // cooldown before next use
+        bounce: 0,
+        palette: colors[i],
+      }));
+    } else {
+      bladders.forEach((b) => {
+        b.x = W * b.px;
+        b.y = H - 56;
+      });
+    }
+  }
+
+  function releaseBladder(b) {
+    if (!b || !b.charging) return;
+    const power = Math.max(0.35, b.compress);
+    b.charging = false;
+    b.targetCompress = 0;
+    b.bounce = 0.55;
+    b.refill = 1.1;
+    activeBladder = null;
+
+    shake = Math.max(shake, 5 + power * 7);
+    playPuffSound(Math.min(1, power + 0.25));
+
+    // Launch a twin/wide vertical mega-gust from the air bladder
+    const speed = 560 + power * 420;
+    gusts.push({
+      x: b.x,
+      y: b.y - 26,
+      vx: (Math.random() - 0.5) * 45,
+      vy: -speed,
+      r: 42 + power * 38,
+      power: Math.min(1.2, power + 0.2),
+      life: 0.95 + power * 0.25,
+      maxLife: 0.95 + power * 0.25,
+      hitIds: new Set(),
+    });
+
+    // Spark & air burst particles
+    for (let i = 0; i < Math.floor(14 + power * 14); i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 0.85;
+      const spd = 220 + Math.random() * 340;
+      particles.push({
+        x: b.x + (Math.random() - 0.5) * 28,
+        y: b.y - 20,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r: 2.5 + Math.random() * 4,
+        color: i % 2 === 0 ? b.palette.gust : "#ffd166",
+        life: 0.4 + Math.random() * 0.35,
+        maxLife: 0.75,
+        gravity: -40,
+      });
+    }
+  }
+
+  function findNearestBladder(x, y, maxDist = 92) {
+    let best = null;
+    let bestD = maxDist;
+    for (const b of bladders) {
+      if (b.refill > 0) continue;
+      const d = Math.hypot(x - b.x, y - b.y);
+      if (d < bestD) {
+        bestD = d;
+        best = b;
+      }
+    }
+    return best;
+  }
+
   let geodes = [];
   let hazards = [];
   let gusts = [];
@@ -264,6 +355,15 @@
     shake = 0;
     spawnTimer = 0.4;
     hazardTimer = 6.5;
+    layoutBladders();
+    activeBladder = null;
+    bladders.forEach((b) => {
+      b.compress = 0;
+      b.targetCompress = 0;
+      b.charging = false;
+      b.refill = 0;
+      b.bounce = 0;
+    });
     geodes = [];
     hazards = [];
     gusts = [];
@@ -384,10 +484,20 @@
 
   canvas.addEventListener("pointerdown", (e) => {
     updateAim(e.clientX, e.clientY);
+    const clickedBladder = mode === "playing" ? findNearestBladder(e.clientX, e.clientY, 54) : null;
+    if (clickedBladder) {
+      ensureAudio();
+      clickedBladder.charging = true;
+      activeBladder = clickedBladder;
+      return;
+    }
     startCharge();
   });
 
   window.addEventListener("pointerup", () => {
+    if (activeBladder) {
+      releaseBladder(activeBladder);
+    }
     releaseGust();
   });
 
@@ -396,6 +506,13 @@
     if (e.code === "Space" && mode === "playing") {
       e.preventDefault();
       if (!e.repeat) startCharge();
+    } else if (e.code === "KeyE" && mode === "playing" && !e.repeat) {
+      const b = findNearestBladder(player.x, player.y, 110);
+      if (b) {
+        ensureAudio();
+        b.charging = true;
+        activeBladder = b;
+      }
     }
   });
 
@@ -404,6 +521,8 @@
     if (e.code === "Space" && mode === "playing") {
       e.preventDefault();
       releaseGust();
+    } else if (e.code === "KeyE" && activeBladder) {
+      releaseBladder(activeBladder);
     }
   });
 
@@ -639,6 +758,16 @@
     bellows.x = player.x + (Math.cos(bellows.angle) >= 0 ? 8 : -8);
     bellows.y = player.y - 18 + Math.sin(player.walkPhase) * 2.5;
     updateAim(pointerX, pointerY);
+
+    // Update interactive air bladders
+    for (const b of bladders) {
+      if (b.refill > 0) b.refill = Math.max(0, b.refill - dt);
+      if (b.bounce > 0) b.bounce = Math.max(0, b.bounce - dt * 2.2);
+      if (b.charging) {
+        b.targetCompress = Math.min(1, b.targetCompress + dt * 1.45);
+      }
+      b.compress += (b.targetCompress - b.compress) * Math.min(1, dt * 14);
+    }
 
     // Bellows charging & animation
     bellows.cooldown = Math.max(0, bellows.cooldown - dt);
@@ -1013,6 +1142,72 @@
     ctx.restore();
   }
 
+  function drawBladders() {
+    for (const b of bladders) {
+      ctx.save();
+      ctx.translate(b.x, b.y);
+
+      const squish = b.compress * 0.55;
+      const spring = Math.sin(b.bounce * Math.PI * 3) * b.bounce * 0.25;
+      const rx = b.rx * (1 + squish * 0.28 - spring * 0.2);
+      const ry = Math.max(9, b.ry * (1 - squish + spring));
+      const nearPlayer = mode === "playing" && b.refill <= 0 && Math.hypot(player.x - b.x, player.y - b.y) < 110;
+
+      // Brass base plate
+      ctx.fillStyle = "#5c3d1e";
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-rx * 0.92, 8, rx * 1.84, 10, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing cushion body
+      ctx.shadowColor = b.palette.glow;
+      ctx.shadowBlur = b.charging ? 22 : nearPlayer ? 14 : 6;
+      ctx.globalAlpha = b.refill > 0 ? 0.45 : 1;
+
+      const grad = ctx.createRadialGradient(0, -ry * 0.4, 4, 0, 0, rx);
+      grad.addColorStop(0, b.palette.gust);
+      grad.addColorStop(0.55, b.palette.glow);
+      grad.addColorStop(1, b.palette.body);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(0, 8 - ry * 0.55, rx, ry, 0, Math.PI, 0, false);
+      ctx.lineTo(rx, 8);
+      ctx.lineTo(-rx, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Brass top nozzle valve
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "#ffd166";
+      ctx.beginPath();
+      ctx.roundRect(-9, 8 - ry * 1.55 - 8, 18, 9, 3);
+      ctx.fill();
+
+      // Prompt badge when player is close
+      if (nearPlayer && !b.charging) {
+        ctx.fillStyle = "rgba(18, 11, 38, 0.85)";
+        ctx.strokeStyle = "#5ef2d6";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(-16, -ry * 1.55 - 32, 32, 20, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#5ef2d6";
+        ctx.font = '800 12px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillText("E", 0, -ry * 1.55 - 18);
+      }
+
+      ctx.restore();
+    }
+  }
+
   function drawPlayer() {
     ctx.save();
     ctx.translate(player.x, player.y);
@@ -1226,6 +1421,7 @@
     }
     ctx.globalAlpha = 1;
 
+    drawBladders();
     drawPlayer();
     drawBellows();
 
