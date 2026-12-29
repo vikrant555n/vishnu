@@ -212,6 +212,7 @@
     if (typeof layoutBladders === "function") layoutBladders();
     if (typeof layoutQuartzBellows === "function") layoutQuartzBellows();
     if (typeof layoutHearths === "function") layoutHearths();
+    if (typeof layoutOutputChutes === "function") layoutOutputChutes();
   }
 
   // Game State
@@ -431,6 +432,64 @@
     }
   }
 
+  let outputChutes = [];
+
+  function layoutOutputChutes() {
+    if (outputChutes.length === 0) {
+      outputChutes = [
+        { x: 76, y: H * 0.23, side: 1, charge: 0, flash: 0, outputs: 0 },
+        { x: W - 76, y: H * 0.23, side: -1, charge: 0, flash: 0, outputs: 0 },
+      ];
+    } else {
+      outputChutes[0].x = 76;
+      outputChutes[0].y = H * 0.23;
+      outputChutes[1].x = W - 76;
+      outputChutes[1].y = H * 0.23;
+    }
+  }
+
+  function triggerChuteOutput(chute) {
+    chute.charge = 0;
+    chute.flash = 1;
+    chute.outputs++;
+    const bonus = 150 + wave * 25;
+    score += bonus;
+    if (score > bestScore) {
+      bestScore = score;
+      localStorage.setItem("geodeBellowsBest", String(bestScore));
+    }
+    playCrackSound(Math.min(7, combo + 4));
+    updateHUD();
+
+    popups.push({
+      x: chute.x + chute.side * 42,
+      y: chute.y + 8,
+      text: `CHUTE +${bonus}`,
+      color: "#5ef2d6",
+      life: 1.0,
+      maxLife: 1.0,
+      size: 20,
+    });
+
+    for (let i = 0; i < 14; i++) {
+      const a = (chute.side > 0 ? 0.3 : Math.PI - 0.3) + (Math.random() - 0.5) * 0.8;
+      const spd = 120 + Math.random() * 200;
+      particles.push({
+        x: chute.x + chute.side * 22,
+        y: chute.y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        r: 3 + Math.random() * 4,
+        color: i % 2 === 0 ? "#5ef2d6" : "#ffd166",
+        life: 0.5 + Math.random() * 0.35,
+        maxLife: 0.85,
+        gravity: 160,
+        shard: true,
+        rot: Math.random() * Math.PI,
+      });
+    }
+  }
+
   let geodes = [];
   let hazards = [];
   let gusts = [];
@@ -470,6 +529,12 @@
     hearths.forEach((h) => {
       h.heat = 72;
       h.flare = 0;
+    });
+    layoutOutputChutes();
+    outputChutes.forEach((c) => {
+      c.charge = 0;
+      c.flash = 0;
+      c.outputs = 0;
     });
     geodes = [];
     hazards = [];
@@ -965,6 +1030,12 @@
       }
     }
 
+    // Update output chutes
+    for (const c of outputChutes) {
+      if (c.flash > 0) c.flash = Math.max(0, c.flash - dt * 2.8);
+      if (c.charge > 0) c.charge = Math.max(0, c.charge - dt * 0.08);
+    }
+
     // Update quartz-facet bellows
     for (const qb of quartzBellows) {
       if (qb.cooldown > 0) qb.cooldown = Math.max(0, qb.cooldown - dt);
@@ -986,6 +1057,18 @@
       if (gu.life <= 0) {
         gusts.splice(i, 1);
         continue;
+      }
+
+      // Deliver airflow into output chutes
+      for (const c of outputChutes) {
+        const d = Math.hypot(c.x - gu.x, c.y - gu.y);
+        if (d < gu.r + 44) {
+          c.charge = Math.min(1, c.charge + dt * (1.2 + gu.power * 0.9));
+          c.flash = Math.max(c.flash, 0.55);
+          if (c.charge >= 1) {
+            triggerChuteOutput(c);
+          }
+        }
       }
 
       // Fan linked hearths when airflow passes over them
@@ -1340,6 +1423,58 @@
     ctx.arc(gu.x, gu.y, gu.r * 0.65, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  }
+
+  function drawOutputChutes() {
+    for (const c of outputChutes) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+
+      const glow = 8 + c.charge * 18 + c.flash * 22;
+      ctx.shadowColor = "#5ef2d6";
+      ctx.shadowBlur = glow;
+
+      // Tapered brass & crystal chute funnel
+      ctx.save();
+      ctx.scale(c.side, 1);
+      const grad = ctx.createLinearGradient(-26, -24, 28, 24);
+      grad.addColorStop(0, "#4d351b");
+      grad.addColorStop(0.55, "#c99738");
+      grad.addColorStop(1, "#5ef2d6");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-26, -28);
+      ctx.lineTo(18, -16);
+      ctx.lineTo(28, -22);
+      ctx.lineTo(28, 22);
+      ctx.lineTo(18, 16);
+      ctx.lineTo(-26, 28);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing intake mouth
+      ctx.fillStyle = c.flash > 0.2 ? "#ffffff" : "rgba(94, 242, 214, 0.65)";
+      ctx.beginPath();
+      ctx.ellipse(26, 0, 5, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Charge bar below chute
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(10, 6, 20, 0.85)";
+      ctx.beginPath();
+      ctx.roundRect(-24, 30, 48, 6, 3);
+      ctx.fill();
+      ctx.fillStyle = "#5ef2d6";
+      ctx.beginPath();
+      ctx.roundRect(-24, 30, 48 * c.charge, 6, 3);
+      ctx.fill();
+
+      ctx.restore();
+    }
   }
 
   function drawHearths() {
@@ -1919,6 +2054,7 @@
     ctx.globalAlpha = 1;
 
     drawCrystalPipes();
+    drawOutputChutes();
     drawHearths();
     drawAirflowConnections();
     drawQuartzBellows();
