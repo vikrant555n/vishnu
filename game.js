@@ -17,9 +17,14 @@
   const muteBtn = document.getElementById("mute-btn");
 
   const startOverlay = document.getElementById("start-overlay");
+  const levelCompleteOverlay = document.getElementById("level-complete-overlay");
   const gameoverOverlay = document.getElementById("gameover-overlay");
   const startBtn = document.getElementById("start-btn");
+  const lcReplayBtn = document.getElementById("lc-replay-btn");
   const restartBtn = document.getElementById("restart-btn");
+  const lcScoreEl = document.getElementById("lc-score");
+  const lcGeodesEl = document.getElementById("lc-geodes");
+  const lcTempEl = document.getElementById("lc-temp");
   const finalScoreEl = document.getElementById("final-score");
   const finalGeodesEl = document.getElementById("final-geodes");
   const finalBestEl = document.getElementById("final-best");
@@ -416,6 +421,8 @@
     }
   }
 
+  const HEARTH_TARGET_HEAT = 90;
+
   let hearths = [];
 
   function layoutHearths() {
@@ -732,6 +739,17 @@
     resetGame();
     mode = "playing";
     gameoverOverlay.classList.add("hidden");
+    levelCompleteOverlay.classList.add("hidden");
+    hud.classList.remove("hidden");
+    pressureWrap.classList.remove("hidden");
+  });
+
+  lcReplayBtn.addEventListener("click", () => {
+    ensureAudio();
+    resetGame();
+    mode = "playing";
+    levelCompleteOverlay.classList.add("hidden");
+    gameoverOverlay.classList.add("hidden");
     hud.classList.remove("hidden");
     pressureWrap.classList.remove("hidden");
   });
@@ -1027,6 +1045,20 @@
       if (avgHeat > 60) {
         forgeTemp = Math.min(1000, forgeTemp + dt * 18);
         updateTempHUD();
+      }
+
+      // Check Level 1 completion: both hearths reach required temperature
+      if (h1.heat >= HEARTH_TARGET_HEAT && h2.heat >= HEARTH_TARGET_HEAT) {
+        mode = "complete";
+        playCrackSound(6);
+        setTimeout(() => playCrackSound(7), 140);
+        lcScoreEl.textContent = String(score);
+        lcGeodesEl.textContent = String(geodesCracked);
+        lcTempEl.textContent = `${Math.round(forgeTemp)}°C`;
+        hud.classList.add("hidden");
+        pressureWrap.classList.add("hidden");
+        levelCompleteOverlay.classList.remove("hidden");
+        return;
       }
     }
 
@@ -1550,6 +1582,11 @@
       ctx.beginPath();
       ctx.roundRect(-24, 19, 48 * ratio, 6, 3);
       ctx.fill();
+
+      // Target temperature tick mark
+      const targetX = -24 + 48 * (HEARTH_TARGET_HEAT / 100);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(targetX - 1, 17, 2, 10);
 
       ctx.restore();
     }

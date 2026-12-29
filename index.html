@@ -74,6 +74,32 @@
       </div>
     </div>
 
+    <!-- Level 1 Complete Overlay -->
+    <div id="level-complete-overlay" class="overlay hidden">
+      <div class="panel">
+        <div class="badge">HEARTHS IGNITED</div>
+        <h2>LEVEL 1 COMPLETE!</h2>
+        <p class="subtitle">
+          Both linked hearths reached their required temperature! The crystal foundry is blazing at full resonance.
+        </p>
+        <div class="stats-row">
+          <div class="stat">
+            <span class="label">SCORE</span>
+            <span id="lc-score" class="value">0</span>
+          </div>
+          <div class="stat">
+            <span class="label">GEODES</span>
+            <span id="lc-geodes" class="value">0</span>
+          </div>
+          <div class="stat">
+            <span class="label">FORGE</span>
+            <span id="lc-temp" class="value">0°C</span>
+          </div>
+        </div>
+        <button id="lc-replay-btn" class="primary-btn">PLAY AGAIN</button>
+      </div>
+    </div>
+
     <!-- Game Over Overlay -->
     <div id="gameover-overlay" class="overlay hidden">
       <div class="panel">
