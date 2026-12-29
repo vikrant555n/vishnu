@@ -262,25 +262,29 @@
   let activeBladder = null;
 
   function layoutBladders() {
-    const positions = [0.22, 0.5, 0.78];
-    const colors = [
-      { body: "#7b2cbf", glow: "#c77dff", gust: "#e0aaff" },
-      { body: "#0077b6", glow: "#48cae4", gust: "#90e0ef" },
-      { body: "#b5179e", glow: "#ff6ec7", gust: "#ffc2e2" },
+    const specs = [
+      { px: 0.16, rx: 32, ry: 20, strength: 1.0, chargeRate: 2.0, refillTime: 0.75, label: "1.0x", palette: { body: "#0077b6", glow: "#48cae4", gust: "#90e0ef" } },
+      { px: 0.39, rx: 38, ry: 24, strength: 1.35, chargeRate: 1.45, refillTime: 1.05, label: "1.3x", palette: { body: "#7b2cbf", glow: "#c77dff", gust: "#e0aaff" } },
+      { px: 0.61, rx: 43, ry: 27, strength: 1.8, chargeRate: 1.05, refillTime: 1.4, label: "1.8x", palette: { body: "#cc6600", glow: "#ffd166", gust: "#fff2b2" } },
+      { px: 0.84, rx: 46, ry: 29, strength: 2.1, chargeRate: 0.9, refillTime: 1.7, label: "2.1x", palette: { body: "#b5179e", glow: "#ff6ec7", gust: "#ffc2e2" } },
     ];
     if (bladders.length === 0) {
-      bladders = positions.map((px, i) => ({
-        x: W * px,
+      bladders = specs.map((s) => ({
+        x: W * s.px,
         y: H - 56,
-        rx: 38,
-        ry: 24,
-        px,
+        rx: s.rx,
+        ry: s.ry,
+        px: s.px,
+        strength: s.strength,
+        chargeRate: s.chargeRate,
+        refillTime: s.refillTime,
+        label: s.label,
         compress: 0, // 0 relaxed -> 1 fully compressed
         targetCompress: 0,
         charging: false,
         refill: 0, // cooldown before next use
         bounce: 0,
-        palette: colors[i],
+        palette: s.palette,
       }));
     } else {
       bladders.forEach((b) => {
@@ -292,43 +296,44 @@
 
   function releaseBladder(b) {
     if (!b || !b.charging) return;
-    const power = Math.max(0.35, b.compress);
+    const rawPower = Math.max(0.35, b.compress);
+    const power = rawPower * b.strength;
     b.charging = false;
     b.targetCompress = 0;
     b.bounce = 0.55;
-    b.refill = 1.1;
+    b.refill = b.refillTime;
     activeBladder = null;
 
-    shake = Math.max(shake, 5 + power * 7);
-    playPuffSound(Math.min(1, power + 0.25));
-    addForgeHeat(45 + power * 60);
+    shake = Math.max(shake, 4 + power * 5.5);
+    playPuffSound(Math.min(1, rawPower + 0.25));
+    addForgeHeat(35 + power * 45);
 
     // Send a compressed-air pulse through the crystal pipes to connected machines
-    if (bladders.length >= 3 && quartzBellows.length >= 2) {
+    if (bladders.length >= 4 && quartzBellows.length >= 2) {
       const idx = bladders.indexOf(b);
       if (idx === 0) {
-        pipePulses.push({ x1: b.x, y1: b.y - 10, x2: quartzBellows[0].x, y2: quartzBellows[0].y, t: 0, speed: 1.5, color: "#d37dff", targetQuartz: 0 });
-        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[1].x, y2: bladders[1].y + 4, t: 0, speed: 1.9, color: "#48cae4" });
-      } else if (idx === 2) {
+        pipePulses.push({ x1: b.x, y1: b.y - 10, x2: quartzBellows[0].x, y2: quartzBellows[0].y, t: 0, speed: 1.5, color: "#48cae4", targetQuartz: 0 });
+        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[1].x, y2: bladders[1].y + 4, t: 0, speed: 1.9, color: "#c77dff" });
+      } else if (idx === bladders.length - 1) {
         pipePulses.push({ x1: b.x, y1: b.y - 10, x2: quartzBellows[1].x, y2: quartzBellows[1].y, t: 0, speed: 1.5, color: "#ff6ec7", targetQuartz: 1 });
-        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[1].x, y2: bladders[1].y + 4, t: 0, speed: 1.9, color: "#48cae4" });
-      } else if (idx === 1) {
-        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[0].x, y2: bladders[0].y + 4, t: 0, speed: 1.8, color: "#c77dff" });
-        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[2].x, y2: bladders[2].y + 4, t: 0, speed: 1.8, color: "#ff6ec7" });
+        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[bladders.length - 2].x, y2: bladders[bladders.length - 2].y + 4, t: 0, speed: 1.9, color: "#ffd166" });
+      } else {
+        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[idx - 1].x, y2: bladders[idx - 1].y + 4, t: 0, speed: 1.8, color: b.palette.glow });
+        pipePulses.push({ x1: b.x, y1: b.y + 4, x2: bladders[idx + 1].x, y2: bladders[idx + 1].y + 4, t: 0, speed: 1.8, color: b.palette.glow });
       }
     }
 
-    // Launch a twin/wide vertical mega-gust from the air bladder
-    const speed = 560 + power * 420;
+    // Launch a wide vertical mega-gust scaled by the bladder's compression strength
+    const speed = 520 + power * 310;
     gusts.push({
       x: b.x,
       y: b.y - 26,
       vx: (Math.random() - 0.5) * 45,
       vy: -speed,
-      r: 42 + power * 38,
-      power: Math.min(1.2, power + 0.2),
-      life: 0.95 + power * 0.25,
-      maxLife: 0.95 + power * 0.25,
+      r: 36 + power * 28,
+      power: Math.min(1.6, power),
+      life: 0.9 + Math.min(0.45, power * 0.2),
+      maxLife: 0.9 + Math.min(0.45, power * 0.2),
       hitIds: new Set(),
     });
 
@@ -968,7 +973,7 @@
       if (b.refill > 0) b.refill = Math.max(0, b.refill - dt);
       if (b.bounce > 0) b.bounce = Math.max(0, b.bounce - dt * 2.2);
       if (b.charging) {
-        b.targetCompress = Math.min(1, b.targetCompress + dt * 1.45);
+        b.targetCompress = Math.min(1, b.targetCompress + dt * (b.chargeRate || 1.45));
       }
       b.compress += (b.targetCompress - b.compress) * Math.min(1, dt * 14);
     }
@@ -1953,6 +1958,12 @@
       ctx.beginPath();
       ctx.roundRect(-9, 8 - ry * 1.55 - 8, 18, 9, 3);
       ctx.fill();
+
+      // Compression strength label on base plate
+      ctx.fillStyle = "#fff5cc";
+      ctx.font = '800 9px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(b.label || "1.0x", 0, 16);
 
       // Prompt badge when player is close
       if (nearPlayer && !b.charging) {
