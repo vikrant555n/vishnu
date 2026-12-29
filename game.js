@@ -201,7 +201,11 @@
     canvas.style.height = `${H}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     bellows.x = W / 2;
-    bellows.y = H - 72;
+    bellows.y = H - 96;
+    if (typeof player !== "undefined") {
+      player.x = Math.max(48, Math.min(W - 48, player.x || W / 2));
+      player.y = Math.max(H - 170, Math.min(H - 68, player.y || H - 78));
+    }
     buildCaveBackdrop();
   }
 
@@ -219,9 +223,22 @@
   let spawnTimer = 0;
   let hazardTimer = 0;
 
+  const player = {
+    x: 640,
+    y: 620,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    walkPhase: 0,
+    speed: 320,
+    r: 26,
+  };
+
+  const keys = new Set();
+
   const bellows = {
     x: 640,
-    y: 640,
+    y: 602,
     angle: -Math.PI / 2,
     squeeze: 0, // 0 relaxed -> 1 compressed
     charging: false,
@@ -252,6 +269,14 @@
     gusts = [];
     particles = [];
     popups = [];
+    player.x = W / 2;
+    player.y = H - 78;
+    player.vx = 0;
+    player.vy = 0;
+    player.facing = 1;
+    player.walkPhase = 0;
+    bellows.x = player.x;
+    bellows.y = player.y - 18;
     bellows.squeeze = 0;
     bellows.charge = 0;
     bellows.charging = false;
@@ -367,17 +392,15 @@
   });
 
   window.addEventListener("keydown", (e) => {
+    keys.add(e.code);
     if (e.code === "Space" && mode === "playing") {
       e.preventDefault();
       if (!e.repeat) startCharge();
-    } else if (e.code === "ArrowLeft") {
-      bellows.angle = Math.max(-Math.PI + 0.18, bellows.angle - 0.12);
-    } else if (e.code === "ArrowRight") {
-      bellows.angle = Math.min(-0.18, bellows.angle + 0.12);
     }
   });
 
   window.addEventListener("keyup", (e) => {
+    keys.delete(e.code);
     if (e.code === "Space" && mode === "playing") {
       e.preventDefault();
       releaseGust();
@@ -578,6 +601,44 @@
     }
 
     if (mode !== "playing") return;
+
+    // Player movement around the crystal foundry floor
+    let moveX = 0;
+    let moveY = 0;
+    if (keys.has("KeyA") || keys.has("ArrowLeft")) moveX -= 1;
+    if (keys.has("KeyD") || keys.has("ArrowRight")) moveX += 1;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) moveY -= 1;
+    if (keys.has("KeyS") || keys.has("ArrowDown")) moveY += 1;
+
+    if (moveX !== 0 && moveY !== 0) {
+      const inv = 1 / Math.SQRT2;
+      moveX *= inv;
+      moveY *= inv;
+    }
+
+    const targetVx = moveX * player.speed;
+    const targetVy = moveY * (player.speed * 0.65);
+    player.vx += (targetVx - player.vx) * Math.min(1, dt * 12);
+    player.vy += (targetVy - player.vy) * Math.min(1, dt * 12);
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    // Clamp player to the crystal foundry floor zone
+    player.x = Math.max(48, Math.min(W - 48, player.x));
+    player.y = Math.max(H - 170, Math.min(H - 68, player.y));
+
+    const speedMag = Math.hypot(player.vx, player.vy);
+    if (speedMag > 12) {
+      player.walkPhase += dt * (speedMag * 0.045);
+      if (Math.abs(player.vx) > 8) player.facing = player.vx > 0 ? 1 : -1;
+    } else {
+      player.walkPhase = 0;
+    }
+
+    // Keep bellows mounted to the player & re-aim toward pointer
+    bellows.x = player.x + (Math.cos(bellows.angle) >= 0 ? 8 : -8);
+    bellows.y = player.y - 18 + Math.sin(player.walkPhase) * 2.5;
+    updateAim(pointerX, pointerY);
 
     // Bellows charging & animation
     bellows.cooldown = Math.max(0, bellows.cooldown - dt);
@@ -952,6 +1013,90 @@
     ctx.restore();
   }
 
+  function drawPlayer() {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+
+    const bob = Math.abs(Math.sin(player.walkPhase)) * 5;
+    const stride = Math.sin(player.walkPhase) * 8;
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.36)";
+    ctx.beginPath();
+    ctx.ellipse(0, 26, 22, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Flowing scarf behind the artisan
+    ctx.save();
+    ctx.fillStyle = "#ff6ec7";
+    ctx.beginPath();
+    ctx.moveTo(-6 * player.facing, -16 - bob);
+    ctx.quadraticCurveTo(
+      -20 * player.facing,
+      -8 - bob + Math.sin(time * 6) * 4,
+      -28 * player.facing,
+      2 - bob + Math.sin(time * 6 + 1) * 5
+    );
+    ctx.lineTo(-18 * player.facing, 6 - bob);
+    ctx.quadraticCurveTo(-12 * player.facing, -4 - bob, -2 * player.facing, -12 - bob);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Boots (animated walk cycle)
+    ctx.fillStyle = "#3a221c";
+    ctx.beginPath();
+    ctx.roundRect(-12 + stride * 0.6, 12 - bob * 0.3, 10, 12, 4);
+    ctx.roundRect(2 - stride * 0.6, 12 - bob * 0.3, 10, 12, 4);
+    ctx.fill();
+
+    // Leather foundry apron / tunic
+    const coatGrad = ctx.createLinearGradient(0, -18 - bob, 0, 18 - bob);
+    coatGrad.addColorStop(0, "#4f2c6b");
+    coatGrad.addColorStop(1, "#2b1640");
+    ctx.fillStyle = coatGrad;
+    ctx.strokeStyle = "#ffd166";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.roundRect(-15, -16 - bob, 30, 32, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Belt buckle
+    ctx.fillStyle = "#ffd166";
+    ctx.fillRect(-5, 0 - bob, 10, 5);
+
+    // Head
+    ctx.fillStyle = "#f4cbb2";
+    ctx.beginPath();
+    ctx.arc(0, -28 - bob, 13, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Artisan hood / hair
+    ctx.fillStyle = "#2d1a47";
+    ctx.beginPath();
+    ctx.arc(0, -31 - bob, 13.5, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing crystal goggles
+    const lookX = Math.cos(bellows.angle) * 3;
+    ctx.fillStyle = "#1a102b";
+    ctx.beginPath();
+    ctx.roundRect(-10 + lookX, -32 - bob, 20, 8, 4);
+    ctx.fill();
+    ctx.fillStyle = "#5ef2d6";
+    ctx.shadowColor = "#5ef2d6";
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(-4.5 + lookX, -28 - bob, 2.8, 0, Math.PI * 2);
+    ctx.arc(4.5 + lookX, -28 - bob, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.restore();
+  }
+
   function drawBellows() {
     ctx.save();
     ctx.translate(bellows.x, bellows.y);
@@ -1081,6 +1226,7 @@
     }
     ctx.globalAlpha = 1;
 
+    drawPlayer();
     drawBellows();
 
     for (const pop of popups) {
