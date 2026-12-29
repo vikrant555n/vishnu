@@ -461,8 +461,8 @@
   function layoutHearths() {
     if (hearths.length === 0) {
       hearths = [
-        { x: W * 0.34, y: H - 150, heat: 72, flare: 0, label: "HEARTH I" },
-        { x: W * 0.66, y: H - 150, heat: 72, flare: 0, label: "HEARTH II" },
+        { x: W * 0.34, y: H - 150, heat: 62, targetHeat: 75, flare: 0, label: "HEARTH I" },
+        { x: W * 0.66, y: H - 150, heat: 68, targetHeat: 92, flare: 0, label: "HEARTH II" },
       ];
     } else {
       hearths[0].x = W * 0.34;
@@ -1123,8 +1123,8 @@
         updateTempHUD();
       }
 
-      // Check Level 1 completion: both hearths reach required temperature
-      if (h1.heat >= HEARTH_TARGET_HEAT && h2.heat >= HEARTH_TARGET_HEAT) {
+      // Check Level 1 completion: both hearths reach their distinct required temperatures
+      if (h1.heat >= h1.targetHeat && h2.heat >= h2.targetHeat) {
         mode = "complete";
         playCrackSound(6);
         setTimeout(() => playCrackSound(7), 140);
@@ -1931,10 +1931,17 @@
       ctx.roundRect(-24, 19, 48 * ratio, 6, 3);
       ctx.fill();
 
-      // Target temperature tick mark
-      const targetX = -24 + 48 * (HEARTH_TARGET_HEAT / 100);
+      // Target temperature tick mark (unique per hearth)
+      const target = h.targetHeat || HEARTH_TARGET_HEAT;
+      const targetX = -24 + 48 * (target / 100);
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(targetX - 1, 17, 2, 10);
+
+      // Target temperature label
+      ctx.fillStyle = h.heat >= target ? "#5ef2d6" : "#ffd166";
+      ctx.font = '800 9px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(`GOAL ${target}%`, 0, 36);
 
       ctx.restore();
     }
