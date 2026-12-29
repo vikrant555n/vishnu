@@ -230,6 +230,7 @@
   let combo = 0;
   let comboTimer = 0;
   let forgeTemp = 120; // 120°C ambient -> 1000°C blazing
+  let systemPressure = 18; // 0 -> 100 PSI monitored by brass gauges
   let time = 0;
   let shake = 0;
   let spawnTimer = 0;
@@ -519,6 +520,7 @@
     combo = 0;
     comboTimer = 0;
     forgeTemp = 120;
+    systemPressure = 18;
     shake = 0;
     spawnTimer = 0.4;
     hazardTimer = 6.5;
@@ -628,6 +630,7 @@
 
   function addForgeHeat(amount) {
     forgeTemp = Math.min(1000, forgeTemp + amount);
+    systemPressure = Math.min(100, systemPressure + amount * 0.65);
     updateTempHUD();
   }
 
@@ -999,6 +1002,11 @@
     if (forgeTemp > 120) {
       forgeTemp = Math.max(120, forgeTemp - dt * 24);
       updateTempHUD();
+    }
+
+    // Smoothly bleed system pressure toward idle baseline
+    if (systemPressure > 15) {
+      systemPressure = Math.max(15, systemPressure - dt * 22);
     }
 
     // Spawners
@@ -1556,6 +1564,74 @@
     ctx.arc(gu.x, gu.y, gu.r * 0.65, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  }
+
+  function drawPressureGauges() {
+    const gauges = [
+      { x: W * 0.34, y: H * 0.56, label: "LEFT PSI", val: systemPressure * (0.9 + (hearths[0] ? hearths[0].heat / 600 : 0)) },
+      { x: W * 0.66, y: H * 0.56, label: "RIGHT PSI", val: systemPressure * (0.9 + (hearths[1] ? hearths[1].heat / 600 : 0)) },
+    ];
+
+    for (const g of gauges) {
+      const psi = Math.max(0, Math.min(100, g.val));
+      const ratio = psi / 100;
+      const needleAngle = -Math.PI * 0.8 + ratio * Math.PI * 1.6;
+
+      ctx.save();
+      ctx.translate(g.x, g.y);
+
+      // Brass casing
+      ctx.fillStyle = "#160d2b";
+      ctx.strokeStyle = "#ffd166";
+      ctx.lineWidth = 3;
+      ctx.shadowColor = ratio > 0.72 ? "#ff6ec7" : "#5ef2d6";
+      ctx.shadowBlur = 8 + ratio * 12;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Colored pressure arc zones
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#5ef2d6";
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, -Math.PI * 0.8, -Math.PI * 0.25);
+      ctx.stroke();
+      ctx.strokeStyle = "#ffd166";
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, -Math.PI * 0.25, Math.PI * 0.3);
+      ctx.stroke();
+      ctx.strokeStyle = "#ff4d94";
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, Math.PI * 0.3, Math.PI * 0.8);
+      ctx.stroke();
+
+      // Animated needle
+      ctx.save();
+      ctx.rotate(needleAngle);
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 5);
+      ctx.lineTo(0, -17);
+      ctx.stroke();
+      ctx.restore();
+
+      // Center brass pin
+      ctx.fillStyle = "#ffd166";
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Live PSI readout
+      ctx.fillStyle = "#f7f3ff";
+      ctx.font = '800 9px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = "center";
+      ctx.fillText(`${Math.round(psi)} PSI`, 0, 17);
+
+      ctx.restore();
+    }
   }
 
   function drawOutputChutes() {
@@ -2199,6 +2275,7 @@
 
     drawCrystalPipes();
     drawOutputChutes();
+    drawPressureGauges();
     drawHearths();
     drawAirflowConnections();
     drawQuartzBellows();
