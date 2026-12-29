@@ -218,6 +218,7 @@
     if (typeof layoutQuartzBellows === "function") layoutQuartzBellows();
     if (typeof layoutHearths === "function") layoutHearths();
     if (typeof layoutOutputChutes === "function") layoutOutputChutes();
+    if (typeof layoutPipeBlocks === "function") layoutPipeBlocks();
   }
 
   // Game State
@@ -529,6 +530,27 @@
     }
   }
 
+  let pipeBlocks = [];
+
+  function layoutPipeBlocks() {
+    if (bladders.length < 4 || quartzBellows.length < 4) return;
+    const leftX = (bladders[0].x + quartzBellows[0].x) * 0.5;
+    const leftY = (bladders[0].y + quartzBellows[0].y) * 0.5;
+    const rightX = (bladders[3].x + quartzBellows[2].x) * 0.5;
+    const rightY = (bladders[3].y + quartzBellows[2].y) * 0.5;
+    if (pipeBlocks.length === 0) {
+      pipeBlocks = [
+        { x: leftX, y: leftY, hp: 100, maxHp: 100, blocked: true, side: 0, flash: 0 },
+        { x: rightX, y: rightY, hp: 100, maxHp: 100, blocked: true, side: 1, flash: 0 },
+      ];
+    } else {
+      pipeBlocks[0].x = leftX;
+      pipeBlocks[0].y = leftY;
+      pipeBlocks[1].x = rightX;
+      pipeBlocks[1].y = rightY;
+    }
+  }
+
   let geodes = [];
   let hazards = [];
   let gusts = [];
@@ -575,6 +597,12 @@
       c.charge = 0;
       c.flash = 0;
       c.outputs = 0;
+    });
+    layoutPipeBlocks();
+    pipeBlocks.forEach((pb) => {
+      pb.hp = pb.maxHp;
+      pb.blocked = true;
+      pb.flash = 0;
     });
     geodes = [];
     hazards = [];
@@ -1052,6 +1080,15 @@
     for (let i = pipePulses.length - 1; i >= 0; i--) {
       const pp = pipePulses[i];
       pp.t += pp.speed * dt;
+      if (pp.t >= 0.5 && typeof pp.targetQuartz === "number") {
+        const pb = pipeBlocks[pp.targetQuartz === 0 ? 0 : 1];
+        if (pb && pb.blocked) {
+          // Pulse is stopped by the blocked pipe
+          pb.flash = 0.8;
+          pipePulses.splice(i, 1);
+          continue;
+        }
+      }
       if (pp.t >= 1) {
         if (typeof pp.targetQuartz === "number" && quartzBellows[pp.targetQuartz]) {
           const qb = quartzBellows[pp.targetQuartz];
@@ -1129,6 +1166,53 @@
       if (gu.life <= 0) {
         gusts.splice(i, 1);
         continue;
+      }
+
+      // Clear blocked crystal pipes with airflow gusts
+      for (const pb of pipeBlocks) {
+        if (!pb.blocked) continue;
+        const d = Math.hypot(pb.x - gu.x, pb.y - gu.y);
+        if (d < gu.r + 28) {
+          pb.hp -= dt * (110 + gu.power * 90);
+          pb.flash = 0.85;
+          if (pb.hp <= 0) {
+            pb.blocked = false;
+            pb.hp = 0;
+            score += 120;
+            if (score > bestScore) {
+              bestScore = score;
+              localStorage.setItem("geodeBellowsBest", String(bestScore));
+            }
+            updateHUD();
+            playCrackSound(5);
+            popups.push({
+              x: pb.x,
+              y: pb.y - 16,
+              text: "PIPE CLEARED +120",
+              color: "#5ef2d6",
+              life: 1.0,
+              maxLife: 1.0,
+              size: 17,
+            });
+            for (let k = 0; k < 14; k++) {
+              const a = Math.random() * Math.PI * 2;
+              const spd = 90 + Math.random() * 190;
+              particles.push({
+                x: pb.x,
+                y: pb.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                r: 3 + Math.random() * 4,
+                color: k % 2 === 0 ? "#ff6b35" : "#48bfe3",
+                life: 0.45 + Math.random() * 0.25,
+                maxLife: 0.7,
+                gravity: 170,
+                shard: true,
+                rot: Math.random() * Math.PI,
+              });
+            }
+          }
+        }
       }
 
       // Deliver airflow into output chutes (competing for limited airflow supply)
@@ -1599,6 +1683,51 @@
     ctx.arc(gu.x, gu.y, gu.r * 0.65, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
+  }
+
+  function drawPipeBlocks() {
+    for (const pb of pipeBlocks) {
+      if (!pb.blocked) continue;
+      pb.flash = Math.max(0, pb.flash - 0.08);
+      const ratio = Math.max(0, pb.hp / pb.maxHp);
+
+      ctx.save();
+      ctx.translate(pb.x, pb.y);
+
+      // Warning pulse ring
+      ctx.strokeStyle = `rgba(255, 77, 109, ${0.4 + Math.sin(time * 7) * 0.25})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26 + Math.sin(time * 6) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Dark obsidian slag plug blocking the pipe
+      ctx.fillStyle = pb.flash > 0.2 ? "#fff4e6" : "#2d1224";
+      ctx.strokeStyle = "#ff4d6d";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        const r = i % 2 === 0 ? 19 : 13;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Integrity bar below blockage
+      ctx.fillStyle = "rgba(10, 6, 20, 0.85)";
+      ctx.beginPath();
+      ctx.roundRect(-20, 24, 40, 5, 2.5);
+      ctx.fill();
+      ctx.fillStyle = "#ff6b35";
+      ctx.beginPath();
+      ctx.roundRect(-20, 24, 40 * ratio, 5, 2.5);
+      ctx.fill();
+
+      ctx.restore();
+    }
   }
 
   function drawPressureGauges() {
@@ -2316,6 +2445,7 @@
     ctx.globalAlpha = 1;
 
     drawCrystalPipes();
+    drawPipeBlocks();
     drawOutputChutes();
     drawPressureGauges();
     drawHearths();
