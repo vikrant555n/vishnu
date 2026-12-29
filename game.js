@@ -11,6 +11,8 @@
   const comboPill = document.getElementById("combo-pill");
   const comboEl = document.getElementById("combo-val");
   const waveEl = document.getElementById("wave-val");
+  const timerPill = document.getElementById("timer-pill");
+  const timerEl = document.getElementById("timer-val");
   const tempFill = document.getElementById("temp-fill");
   const tempEl = document.getElementById("temp-val");
   const livesBar = document.getElementById("lives-bar");
@@ -230,6 +232,8 @@
   let wave = 1;
   let combo = 0;
   let comboTimer = 0;
+  const LEVEL_DURATION = 90; // seconds countdown challenge
+  let timeLeft = LEVEL_DURATION;
   let forgeTemp = 120; // 120°C ambient -> 1000°C blazing
   let systemPressure = 18; // 0 -> 100 PSI monitored by brass gauges
   let time = 0;
@@ -569,6 +573,7 @@
     comboTimer = 0;
     forgeTemp = 120;
     systemPressure = 18;
+    timeLeft = LEVEL_DURATION;
     shake = 0;
     spawnTimer = 0.4;
     hazardTimer = 6.5;
@@ -1050,6 +1055,25 @@
         combo = 0;
         updateHUD();
       }
+    }
+
+    // Countdown timer challenge
+    timeLeft = Math.max(0, timeLeft - dt);
+    const secs = Math.ceil(timeLeft);
+    const mins = Math.floor(secs / 60);
+    const rem = secs % 60;
+    timerEl.textContent = `${mins}:${String(rem).padStart(2, "0")}`;
+    timerPill.classList.toggle("urgent", timeLeft <= 20);
+    if (timeLeft <= 0) {
+      mode = "gameover";
+      playHitSound();
+      finalScoreEl.textContent = String(score);
+      finalGeodesEl.textContent = String(geodesCracked);
+      finalBestEl.textContent = String(bestScore);
+      hud.classList.add("hidden");
+      pressureWrap.classList.add("hidden");
+      gameoverOverlay.classList.remove("hidden");
+      return;
     }
 
     // Gentle forge cooling when no air is supplied
