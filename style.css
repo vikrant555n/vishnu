@@ -104,6 +104,35 @@ body {
   color: var(--accent-3);
 }
 
+.hud-pill.temp-pill {
+  align-items: center;
+  gap: 8px;
+}
+
+.temp-track {
+  width: 78px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 9, 32, 0.78);
+  border: 1px solid rgba(255, 165, 90, 0.4);
+  overflow: hidden;
+}
+
+#temp-fill {
+  width: 12%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #5ef2d6, #ffd166, #ff6b35, #ff4d94);
+  transition: width 0.08s linear;
+}
+
+.hud-pill .value.temp-val {
+  font-size: 14px;
+  min-width: 50px;
+  text-align: right;
+  color: #ffd166;
+}
+
 .hud-pill.hearts {
   gap: 6px;
   padding: 6px 12px;

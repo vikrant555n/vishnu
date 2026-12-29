@@ -11,6 +11,8 @@
   const comboPill = document.getElementById("combo-pill");
   const comboEl = document.getElementById("combo-val");
   const waveEl = document.getElementById("wave-val");
+  const tempFill = document.getElementById("temp-fill");
+  const tempEl = document.getElementById("temp-val");
   const livesBar = document.getElementById("lives-bar");
   const muteBtn = document.getElementById("mute-btn");
 
@@ -220,6 +222,7 @@
   let wave = 1;
   let combo = 0;
   let comboTimer = 0;
+  let forgeTemp = 120; // 120°C ambient -> 1000°C blazing
   let time = 0;
   let shake = 0;
   let spawnTimer = 0;
@@ -291,6 +294,7 @@
 
     shake = Math.max(shake, 5 + power * 7);
     playPuffSound(Math.min(1, power + 0.25));
+    addForgeHeat(45 + power * 60);
 
     // Send a compressed-air pulse through the crystal pipes to connected machines
     if (bladders.length >= 3 && quartzBellows.length >= 2) {
@@ -375,6 +379,7 @@
     qb.pulse = 1;
     shake = Math.max(shake, 8);
     playCrackSound(Math.min(7, combo + 3));
+    addForgeHeat(85);
 
     const speed = 760;
     const nx = qb.x + Math.cos(qb.angle) * 44;
@@ -425,6 +430,7 @@
     wave = 1;
     combo = 0;
     comboTimer = 0;
+    forgeTemp = 120;
     shake = 0;
     spawnTimer = 0.4;
     hazardTimer = 6.5;
@@ -468,6 +474,7 @@
     scoreEl.textContent = String(score);
     bestEl.textContent = String(bestScore);
     waveEl.textContent = String(wave);
+    updateTempHUD();
     if (combo > 1) {
       comboPill.classList.remove("hidden");
       comboEl.textContent = `x${combo}`;
@@ -514,12 +521,24 @@
     fireGust(power);
   }
 
+  function updateTempHUD() {
+    const pct = Math.max(0, Math.min(100, ((forgeTemp - 120) / (1000 - 120)) * 100));
+    tempFill.style.width = `${pct.toFixed(1)}%`;
+    tempEl.textContent = `${Math.round(forgeTemp)}°C`;
+  }
+
+  function addForgeHeat(amount) {
+    forgeTemp = Math.min(1000, forgeTemp + amount);
+    updateTempHUD();
+  }
+
   function fireGust(power) {
     if (bellows.cooldown > 0) return;
     bellows.cooldown = 0.11;
     bellows.squeeze = 1;
     shake = Math.max(shake, 3 + power * 5);
     playPuffSound(power);
+    addForgeHeat(26 + power * 44);
 
     const nozzleDist = 66;
     const nx = bellows.x + Math.cos(bellows.angle) * nozzleDist;
@@ -864,6 +883,12 @@
         combo = 0;
         updateHUD();
       }
+    }
+
+    // Gentle forge cooling when no air is supplied
+    if (forgeTemp > 120) {
+      forgeTemp = Math.max(120, forgeTemp - dt * 24);
+      updateTempHUD();
     }
 
     // Spawners
